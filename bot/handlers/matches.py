@@ -85,16 +85,12 @@ async def announce_expiry(bot: Bot, session: AsyncSession, match) -> None:
 # --- Opening and leaving a chat ---
 
 
-@router.callback_query(F.data.regexp(r"^write:(\d+)$").as_("found"))
-async def on_write(
-    callback: CallbackQuery, state: FSMContext, session: AsyncSession, found
+async def open_match_chat(
+    message: Message, state: FSMContext, session: AsyncSession, match_id: int, user_id: int
 ) -> None:
-    match_id = int(found.group(1))
-    user_id = callback.from_user.id
     outcome, match = await matching.check_can_chat(session, match_id, user_id)
-    await callback.answer()
     if outcome != matching.OK:
-        await callback.message.answer(CANNOT_WRITE[outcome])
+        await message.answer(CANNOT_WRITE[outcome])
         return
 
     name = await _name(session, matching.other_user(match, user_id))
@@ -102,7 +98,17 @@ async def on_write(
     await state.set_state(Chat.active)
     await state.update_data(match_id=match_id)
     prompt = strings.ASK_FIRST_MESSAGE if match.status == matching.PENDING else strings.CHAT_OPENED
-    await callback.message.answer(prompt.format(name=name))
+    await message.answer(prompt.format(name=name))
+
+
+@router.callback_query(F.data.regexp(r"^write:(\d+)$").as_("found"))
+async def on_write(
+    callback: CallbackQuery, state: FSMContext, session: AsyncSession, found
+) -> None:
+    match_id = int(found.group(1))
+    user_id = callback.from_user.id
+    await callback.answer()
+    await open_match_chat(callback.message, state, session, match_id, user_id)
 
 
 @router.message(Chat.active, Command("stop", "cancel"))

@@ -95,7 +95,7 @@ Then open your bot in Telegram and send `/start`. Stop the bot with Ctrl+C.
 
 ## Mini App
 
-The bot also runs a small web server for the Telegram Mini App (`webapp/`), on http://127.0.0.1:8080.
+The bot also runs a small web server for the Telegram Mini App (`webapp/`), on http://127.0.0.1:8080. The app has an inbox for pending matches and active conversations, ordered by latest activity. Opening a conversation returns to the matching chat in the bot. Message text is still not stored.
 Telegram only opens Mini Apps over HTTPS, so inside Telegram it works on the server (see `docs/DEPLOY.md`, step 7).
 
 To look at the page on the laptop in an ordinary browser, add your own Telegram user id to `.env`:

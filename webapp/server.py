@@ -6,6 +6,7 @@ Routes:
     GET  /api/strings     the page's Russian text, from bot/strings.py (no login needed)
     GET  /api/me          who is logged in, whether they have a profile, the bot's username
     GET  /api/next        the next profile card, or {"card": null} when none are left
+    GET  /api/matches     pending and active matches, ordered by latest activity
     POST /api/swipe       {"target_id", "action": "like" | "pass"}
     POST /api/report      {"target_id", "reason"}
     POST /api/block       {"target_id"}
@@ -13,14 +14,16 @@ Routes:
 """
 
 import logging
+import math
 from pathlib import Path
 
 from aiogram import Bot
 from aiohttp import web
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bot import strings
-from bot.db.models import Photo, Profile, User
+from bot.db.models import Photo, Profile, User, as_utc, utcnow
 from bot.handlers.matches import announce_match
 from bot.handlers.safety import tell_admins
 from bot.services import browsing, events, matching, profiles, safety
@@ -139,6 +142,51 @@ async def get_next(request: web.Request) -> web.Response:
     return web.json_response({"card": _card(request.app[BOT].token, candidate)})
 
 
+async def get_matches(request: web.Request) -> web.Response:
+    session = request[SESSION]
+    user_id = request[USER_ID]
+    if await profiles.get_profile(session, user_id) is None:
+        return _error(409, "no_profile")
+
+    inbox = await matching.inbox_for(session, user_id)
+    other_ids = {matching.other_user(match, user_id) for match, _ in inbox}
+    users = await session.execute(
+        select(User.id, User.first_name).where(User.id.in_(other_ids))
+    )
+    names = dict(users.all())
+    now = utcnow()
+    bot_username = request.app[BOT_USERNAME]
+    items = []
+    for match, last_activity in inbox:
+        other_id = matching.other_user(match, user_id)
+        if match.status == matching.PENDING:
+            starters = await matching.allowed_starters(session, match)
+            if user_id in starters and len(starters) == 1:
+                turn = "your_turn"
+            elif len(starters) == 1:
+                turn = "waiting"
+            else:
+                turn = "either"
+            hours_left = max(1, math.ceil((as_utc(match.expires_at) - now).total_seconds() / 3600))
+        else:
+            turn = None
+            hours_left = None
+        items.append(
+            {
+                "id": match.id,
+                "name": names.get(other_id, "?"),
+                "status": match.status,
+                "turn": turn,
+                "hours_left": hours_left,
+                "last_activity": as_utc(last_activity).isoformat(),
+                "chat_url": (
+                    f"https://t.me/{bot_username}?start=chat_{match.id}" if bot_username else None
+                ),
+            }
+        )
+    return web.json_response({"matches": items})
+
+
 async def post_swipe(request: web.Request) -> web.Response:
     session = request[SESSION]
     body, target_id = await _read_body(request)
@@ -164,7 +212,18 @@ async def post_swipe(request: web.Request) -> web.Response:
     # Both people get the usual match message in the bot chat, with the women-first rules.
     await announce_match(request.app[BOT], session, match)
     target = await session.get(User, target_id)
-    return web.json_response({"recorded": True, "match": {"name": target.first_name}})
+    bot_username = request.app[BOT_USERNAME]
+    return web.json_response(
+        {
+            "recorded": True,
+            "match": {
+                "name": target.first_name,
+                "chat_url": (
+                    f"https://t.me/{bot_username}?start=chat_{match.id}" if bot_username else None
+                ),
+            },
+        }
+    )
 
 
 # --- Report and block ---
@@ -246,6 +305,7 @@ def build_web_app(
     app.router.add_get("/api/strings", get_strings)
     app.router.add_get("/api/me", get_me)
     app.router.add_get("/api/next", get_next)
+    app.router.add_get("/api/matches", get_matches)
     app.router.add_post("/api/swipe", post_swipe)
     app.router.add_post("/api/report", post_report)
     app.router.add_post("/api/block", post_block)
