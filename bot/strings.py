@@ -107,6 +107,7 @@ BROWSE_HINT = "Отправьте /browse, чтобы смотреть анке�
 BTN_LIKE = "❤️ Нравится"
 BTN_PASS = "Пропустить"
 NO_MORE_PROFILES = "Пока анкеты закончились. Загляните позже: /browse."
+NO_PHOTO = "Фото для тестовой анкеты не добавлено."
 
 # --- Matches ---
 
@@ -252,6 +253,7 @@ WEBAPP = {
         "Новые люди появляются каждый день, загляните завтра. "
         "Чем больше людей, тем больше пар: позовите друзей."
     ),
+    "no_photo": NO_PHOTO,
     "invite": "Позвать друзей",
     "check_again": "Проверить ещё раз",
     # The message friends receive with the bot link, when shared from the app.

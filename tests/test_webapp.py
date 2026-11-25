@@ -18,6 +18,7 @@ from bot.db.models import Block, Event, Report
 from webapp.auth import user_id_from_init_data
 from webapp.photos import link_is_valid, photo_url
 from webapp.server import build_web_app
+from scripts.seed_demo_profiles import DEMO_IDS, seed_demo_profiles
 
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
 
@@ -265,6 +266,17 @@ async def test_next_shows_a_matching_card(web, bot, anya, oleg, sessionmaker):
         )
     assert viewed.target_id == oleg.user_id
     assert viewed.properties == {"source": "app"}
+
+
+async def test_next_shows_seeded_profile_without_photos(web, bot, anya, sessionmaker):
+    await seed_demo_profiles(sessionmaker)
+    client = await web()
+
+    response = await client.get("/api/next", headers=login(bot, anya.user_id))
+
+    card = (await response.json())["card"]
+    assert card["user_id"] in DEMO_IDS[4:]
+    assert card["photos"] == []
 
 
 async def test_next_is_empty_when_nobody_is_left(web, bot, anya):

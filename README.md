@@ -49,6 +49,22 @@ A candidate is shown only if both people fit each other's filters: same city, ea
 
 Browsing needs at least two profiles. You can get a second one by asking a friend, or with a second Telegram account (Telegram allows several accounts in one app).
 
+For local browsing without real testers, add eight synthetic profiles to the SQLite database:
+
+```powershell
+.venv\Scripts\python -m scripts.seed_demo_profiles
+```
+
+They have `[ТЕСТ]` in their names, no photos, and are not real Telegram accounts. They work for browsing, filtering, and trying Like or Pass, but cannot reply or create a mutual match. The script is safe to run again and refuses to overwrite an account in its reserved ID range unless it is marked as a test account. It only accepts a file-based SQLite database, never PostgreSQL.
+
+Remove the synthetic profiles and their associated test activity with:
+
+```powershell
+.venv\Scripts\python -m scripts.seed_demo_profiles --remove
+```
+
+To use another local SQLite database, pass its URL with `--database-url`. For the Mini App, use the local browser setup with `DEV_USER_ID` described above.
+
 ## Setup (Windows, PowerShell)
 
 1. Create the virtual environment with Python 3.12 and install dependencies:

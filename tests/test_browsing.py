@@ -2,6 +2,7 @@ from sqlalchemy import select
 
 from bot import strings
 from bot.db.models import Swipe
+from scripts.seed_demo_profiles import DEMO_IDS, seed_demo_profiles
 
 
 async def swipes(sessionmaker) -> list[tuple[int, int, str]]:
@@ -21,6 +22,17 @@ async def test_browse_with_nobody_around(chat):
     await chat.send_text("/browse")
 
     assert chat.last_text == strings.NO_MORE_PROFILES
+
+
+async def test_browse_shows_seeded_profile_without_a_photo(chat, sessionmaker):
+    await chat.register()
+    await seed_demo_profiles(sessionmaker)
+
+    await chat.send_text("/browse")
+
+    assert chat.shown_ids[-1] in DEMO_IDS[4:]
+    assert "[ТЕСТ]" in chat.last_text
+    assert strings.NO_PHOTO in chat.last_text
 
 
 async def test_woman_sees_man_who_wants_women(new_chat):

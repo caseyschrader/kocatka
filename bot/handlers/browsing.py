@@ -24,6 +24,11 @@ async def show_next(message: Message, session: AsyncSession, viewer: Profile) ->
 
     card = format_card(candidate)
     buttons = keyboards.swipe(candidate.user_id)
+    if not candidate.photos:
+        await message.answer(
+            f"{card}\n\n{strings.NO_PHOTO}", reply_markup=buttons
+        )
+        return
     if len(candidate.photos) == 1:
         await message.answer_photo(
             candidate.photos[0].file_id, caption=card, reply_markup=buttons

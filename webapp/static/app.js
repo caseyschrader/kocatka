@@ -113,6 +113,8 @@ function dialog({ title, message, buttons }) {
 
 // The photo area: tap the right half for the next photo, the left half to go back.
 function photoArea(urls) {
+  if (!urls.length) return el("div", "photo photo-placeholder", text.no_photo);
+
   const area = el("div", "photo");
   const img = el("img");
   img.alt = "";
