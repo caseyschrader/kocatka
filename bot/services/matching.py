@@ -231,24 +231,3 @@ async def matches_for(session: AsyncSession, user_id: int) -> list[Match]:
         .order_by(Match.created_at.desc())
     )
     return list(result.all())
-
-
-async def inbox_for(session: AsyncSession, user_id: int) -> list[tuple[Match, datetime]]:
-    """Returns active and pending matches by most recent message activity."""
-    last_activity = (
-        select(ChatMessage.created_at)
-        .where(ChatMessage.match_id == Match.id)
-        .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
-        .limit(1)
-        .scalar_subquery()
-    )
-    activity = func.coalesce(last_activity, Match.created_at)
-    result = await session.execute(
-        select(Match, activity.label("last_activity"))
-        .where(
-            or_(Match.user_a == user_id, Match.user_b == user_id),
-            Match.status.in_((PENDING, ACTIVE)),
-        )
-        .order_by(activity.desc(), Match.id.desc())
-    )
-    return list(result.all())

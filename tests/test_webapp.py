@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from bot import strings
 from bot.config import Settings
-from bot.db.models import Block, ChatMessage, Event, Match, Report
+from bot.db.models import Block, Event, Report
 from webapp.auth import user_id_from_init_data
 from webapp.photos import link_is_valid, photo_url
 from webapp.server import build_web_app
@@ -287,74 +287,6 @@ async def test_next_is_empty_when_nobody_is_left(web, bot, anya):
     assert await response.json() == {"card": None}
 
 
-async def test_matches_need_a_profile(web, bot):
-    client = await web()
-
-    response = await client.get("/api/matches", headers=login(bot, 777))
-
-    assert response.status == 409
-    assert await response.json() == {"error": "no_profile"}
-
-
-async def test_matches_show_turn_and_open_the_requested_bot_chat(web, bot, anya, oleg):
-    await oleg.send_text("/browse")
-    await oleg.press(f"swipe:like:{anya.user_id}")
-    await anya.send_text("/browse")
-    await anya.press(f"swipe:like:{oleg.user_id}")
-    client = await web()
-
-    response = await client.get("/api/matches", headers=login(bot, anya.user_id))
-    item, = (await response.json())["matches"]
-
-    assert item["name"] == "Олег"
-    assert item["status"] == "pending"
-    assert item["turn"] == "your_turn"
-    assert 1 <= item["hours_left"] <= 24
-    assert item["chat_url"] == f"https://t.me/KocatkaTestBot?start=chat_{item['id']}"
-
-    response = await client.get("/api/matches", headers=login(bot, oleg.user_id))
-    item, = (await response.json())["matches"]
-    assert item["turn"] == "waiting"
-
-
-async def test_matches_sort_active_chats_by_last_message(
-    web, bot, anya, oleg, new_chat, sessionmaker
-):
-    ivan = new_chat("Иван")
-    await ivan.register(gender="male", pref="women")
-    for man in (oleg, ivan):
-        await man.send_text("/browse")
-        await man.press(f"swipe:like:{anya.user_id}")
-        await anya.send_text("/browse")
-        await anya.press(f"swipe:like:{man.user_id}")
-
-    async with sessionmaker() as session:
-        first, second = list(
-            await session.scalars(select(Match).order_by(Match.id))
-        )
-    for match_id in (first.id, second.id):
-        await anya.press(f"write:{match_id}")
-        await anya.send_text(f"Сообщение {match_id}")
-
-    async with sessionmaker() as session:
-        rows = await session.scalars(
-            select(ChatMessage).where(ChatMessage.match_id.in_((first.id, second.id)))
-        )
-        messages = {row.match_id: row for row in rows}
-        now = datetime.now(timezone.utc)
-        messages[first.id].created_at = now + timedelta(seconds=1)
-        messages[second.id].created_at = now
-        await session.commit()
-
-    client = await web()
-    response = await client.get("/api/matches", headers=login(bot, anya.user_id))
-
-    items = (await response.json())["matches"]
-    assert [item["id"] for item in items] == [first.id, second.id]
-    assert all(item["status"] == "active" for item in items)
-    assert all(item["turn"] is None and item["hours_left"] is None for item in items)
-
-
 async def test_like_without_match(web, bot, anya, oleg, sessionmaker):
     client = await web()
 
@@ -385,16 +317,7 @@ async def test_mutual_like_in_app_creates_match_and_tells_both_in_chat(web, bot,
         headers=login(bot, anya.user_id),
     )
 
-    match_id = int(
-        [button for button in anya.buttons if button.startswith("write:")][-1].split(":")[1]
-    )
-    assert await response.json() == {
-        "recorded": True,
-        "match": {
-            "name": "Олег",
-            "chat_url": f"https://t.me/KocatkaTestBot?start=chat_{match_id}",
-        },
-    }
+    assert await response.json() == {"recorded": True, "match": {"name": "Олег"}}
     assert strings.MATCH_YOU_WRITE_FIRST.format(name="Олег") in anya.texts
     assert strings.MATCH_SHE_WRITES_FIRST.format(name="Аня") in oleg.texts
 

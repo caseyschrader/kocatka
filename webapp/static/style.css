@@ -28,49 +28,10 @@ button { font: inherit; cursor: pointer; }
   min-height: 100vh;
   max-width: 480px;
   margin: 0 auto;
-  padding: 12px 12px calc(164px + env(safe-area-inset-bottom));
+  padding: 12px 12px calc(96px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   justify-content: center;
-}
-
-.screen.inbox-screen {
-  justify-content: flex-start;
-  padding-top: 20px;
-  padding-bottom: calc(76px + env(safe-area-inset-bottom));
-}
-
-.app-nav[hidden] { display: none; }
-
-.app-nav {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 2;
-  display: flex;
-  gap: 8px;
-  max-width: 480px;
-  height: calc(56px + env(safe-area-inset-bottom));
-  margin: 0 auto;
-  padding: 4px 12px calc(4px + env(safe-area-inset-bottom));
-  background: var(--bg);
-  border-top: 1px solid var(--bg-2);
-}
-
-.nav-button {
-  flex: 1;
-  border: none;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--hint);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.nav-button.active {
-  background: var(--bg-2);
-  color: var(--accent);
 }
 
 .message {
@@ -120,41 +81,6 @@ button { font: inherit; cursor: pointer; }
 .empty-button:active { transform: scale(0.97); }
 
 .spinner { align-self: center; }
-
-/* --- match inbox --- */
-
-.inbox-title { margin: 0 0 18px; font-size: 24px; }
-.inbox-section { margin: 0 0 22px; }
-.inbox-section-title { margin: 0 0 8px; font-size: 17px; }
-.match-list { display: flex; flex-direction: column; gap: 8px; }
-
-.match-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px;
-  border-radius: 14px;
-  background: var(--bg-2);
-}
-
-.match-details { min-width: 0; }
-.match-name { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
-.match-activity { margin: 4px 0 0; color: var(--hint); font-size: 13px; line-height: 1.35; }
-
-.match-open {
-  flex: 0 0 auto;
-  min-height: 40px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.match-open:disabled { opacity: 0.55; }
 
 /* --- the card --- */
 
@@ -231,7 +157,7 @@ button { font: inherit; cursor: pointer; }
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(56px + env(safe-area-inset-bottom));
+  bottom: 0;
   display: flex;
   gap: 12px;
   max-width: 480px;

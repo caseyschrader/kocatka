@@ -98,25 +98,3 @@ async def test_matches_shows_open_chat_button_for_active(new_chat):
 
     assert oleg.last_text == strings.MATCH_LINE_ACTIVE.format(name="Аня")
     assert oleg.buttons[-3] == write_button(oleg)
-
-
-async def test_start_link_reopens_the_requested_conversation(new_chat):
-    anya, oleg = await chatting_pair(new_chat)
-    match_id = int(write_button(anya).split(":")[1])
-
-    await anya.send_text(f"/start chat_{match_id}")
-
-    assert anya.last_text == strings.CHAT_OPENED.format(name="Олег")
-    await anya.send_text("Продолжим")
-    assert oleg.last_text == strings.RELAYED_MESSAGE.format(name="Аня", text="Продолжим")
-
-
-async def test_start_link_cannot_open_another_users_conversation(new_chat):
-    anya, oleg = await chatting_pair(new_chat)
-    outsider = new_chat("Мария")
-    await outsider.register(gender="female", pref="men")
-    match_id = int(write_button(anya).split(":")[1])
-
-    await outsider.send_text(f"/start chat_{match_id}")
-
-    assert outsider.last_text == strings.STALE_BUTTON

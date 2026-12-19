@@ -1,4 +1,4 @@
-// The Mini App: profile browsing and a match inbox.
+// The Mini App page: one profile card at a time, with Like and Pass.
 // All visible text comes from /api/strings (bot/strings.py).
 "use strict";
 
@@ -11,7 +11,6 @@ let botUsername = "";  // from /api/me, for the invite link
 let busy = false;  // true while a request is running, so a double tap does nothing
 
 const screen = document.getElementById("screen");
-const appNav = document.getElementById("app-nav");
 
 // --- talking to the server ---
 
@@ -40,38 +39,16 @@ function el(tag, className, content) {
 }
 
 function showMessage(message) {
-  screen.classList.remove("inbox-screen");
   screen.replaceChildren(el("p", "message", message));
 }
 
 function showSpinner() {
-  screen.classList.remove("inbox-screen");
   screen.replaceChildren(el("div", "spinner"));
-}
-
-function renderNavigation(activePage) {
-  appNav.replaceChildren();
-  appNav.setAttribute("aria-label", text.navigation);
-  for (const [page, label] of [
-    ["browse", text.browse_tab],
-    ["inbox", text.inbox_tab],
-  ]) {
-    const button = el(
-      "button",
-      "nav-button" + (activePage === page ? " active" : ""),
-      label
-    );
-    if (activePage === page) button.setAttribute("aria-current", "page");
-    button.addEventListener("click", () => showPage(page));
-    appNav.append(button);
-  }
-  appNav.hidden = false;
 }
 
 // A full screen with an icon, a title, a short text and buttons.
 // Used when there is nothing to show, so it never looks like a blank page.
 function showEmptyState({ icon, title, message, buttons }) {
-  screen.classList.remove("inbox-screen");
   const box = el("div", "empty");
   box.append(el("div", "empty-icon", icon), el("h1", null, title), el("p", null, message));
   for (const button of buttons) {
@@ -95,7 +72,6 @@ function showNoMore() {
 }
 
 function showNoProfile() {
-  appNav.hidden = true;
   showEmptyState({
     icon: "📝",
     title: text.no_profile_title,
@@ -167,7 +143,6 @@ function photoArea(urls) {
 }
 
 function showCard(card) {
-  screen.classList.remove("inbox-screen");
   const info = el("div", "info");
   info.append(el("h2", null, `${card.name}, ${card.age}`));
   info.append(el("div", "city", card.city));
@@ -202,98 +177,6 @@ async function loadNext() {
   if (status !== 200) return showError(status);
   if (data.card === null) return showNoMore();
   showCard(data.card);
-}
-
-function inboxActivity(item) {
-  if (item.status === "pending") {
-    const status = {
-      your_turn: text.inbox_your_turn,
-      waiting: text.inbox_waiting,
-      either: text.inbox_either,
-    }[item.turn];
-    return status.replace("{hours}", item.hours_left);
-  }
-  const time = new Date(item.last_activity).toLocaleString("ru-RU", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return text.inbox_activity.replace("{time}", time);
-}
-
-function inboxSection(title, matches) {
-  const section = el("section", "inbox-section");
-  section.append(el("h2", "inbox-section-title", title));
-  const list = el("div", "match-list");
-  for (const match of matches) {
-    const row = el("article", "match-row");
-    const details = el("div", "match-details");
-    details.append(
-      el("h3", "match-name", match.name),
-      el("p", "match-activity", inboxActivity(match))
-    );
-    const button = el("button", "match-open", text.open_chat);
-    button.disabled = !match.chat_url;
-    button.addEventListener("click", () => openMatch(match.chat_url));
-    row.append(details, button);
-    list.append(row);
-  }
-  section.append(list);
-  return section;
-}
-
-function showInbox(matches) {
-  screen.classList.add("inbox-screen");
-  if (!matches.length) {
-    showEmptyState({
-      icon: "🐋",
-      title: text.inbox_empty_title,
-      message: text.inbox_empty,
-      buttons: [
-        { label: text.browse_tab, style: "primary", onClick: () => showPage("browse") },
-      ],
-    });
-    screen.classList.add("inbox-screen");
-    return;
-  }
-
-  const pending = matches.filter((match) => match.status === "pending");
-  const active = matches.filter((match) => match.status === "active");
-  const content = [el("h1", "inbox-title", text.inbox_title)];
-  if (pending.length) content.push(inboxSection(text.inbox_pending_title, pending));
-  if (active.length) content.push(inboxSection(text.inbox_active_title, active));
-  screen.replaceChildren(...content);
-}
-
-async function loadInbox() {
-  const { status, data } = await api("/api/matches");
-  if (status !== 200) return showError(status);
-  showInbox(data.matches);
-}
-
-async function showPage(page) {
-  if (busy) return;
-  busy = true;
-  try {
-    haptic("light");
-    renderNavigation(page);
-    showSpinner();
-    if (page === "inbox") await loadInbox();
-    else await loadNext();
-  } finally {
-    busy = false;
-  }
-}
-
-function openMatch(url) {
-  if (!url) return showMessage(text.open_chat_error);
-  haptic("light");
-  try {
-    tg.openTelegramLink(url);
-  } catch (e) {
-    window.open(url, "_blank");
-  }
 }
 
 // Opens Telegram's share sheet with a link to the bot.
@@ -337,11 +220,7 @@ async function swipe(card, action) {
           { label: text.match_keep_browsing, value: "browse" },
         ],
       });
-      if (choice === "chat") {
-        if (data.match.chat_url) openMatch(data.match.chat_url);
-        else tg.close();
-        return;
-      }
+      if (choice === "chat") return tg.close();  // back to the bot chat
     }
     await loadNext();
   } finally {
@@ -394,7 +273,6 @@ async function main() {
   if (me.status !== 200) return showError(me.status);
   botUsername = me.data.bot_username;
   if (!me.data.has_profile) return showNoProfile();
-  renderNavigation("browse");
   await loadNext();
 }
 

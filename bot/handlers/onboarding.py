@@ -4,18 +4,16 @@ Answers are kept in memory (the FSM state) until the last step. Nothing is
 written to the database before the user has consented and finished the flow.
 """
 
-import re
 from datetime import datetime, timezone
 
 from aiogram import F, Router
-from aiogram.filters import Command, CommandObject, CommandStart, StateFilter
+from aiogram.filters import Command, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message, User
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot import keyboards, strings
-from bot.handlers.matches import open_match_chat
 from bot.handlers.profile import send_profile_card
 from bot.services import events, profiles
 
@@ -63,17 +61,9 @@ async def _close_keyboard(callback: CallbackQuery) -> None:
 
 
 @router.message(CommandStart())
-async def cmd_start(
-    message: Message, state: FSMContext, session: AsyncSession, command: CommandObject
-) -> None:
+async def cmd_start(message: Message, state: FSMContext, session: AsyncSession) -> None:
     profile = await profiles.get_profile(session, message.from_user.id)
     if profile is not None:
-        deep_link = re.fullmatch(r"chat_(\d{1,19})", command.args or "")
-        if deep_link:
-            await open_match_chat(
-                message, state, session, int(deep_link.group(1)), message.from_user.id
-            )
-            return
         await message.answer(strings.ALREADY_REGISTERED)
         await send_profile_card(message, profile, reply_markup=keyboards.redo())
         return

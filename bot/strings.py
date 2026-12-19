@@ -233,20 +233,6 @@ WEBAPP_MENU_BUTTON = APP_NAME
 # Everything the Mini App page shows. The page loads this from /api/strings.
 # {name} is replaced by the page.
 WEBAPP = {
-    "navigation": "Навигация",
-    "browse_tab": "Анкеты",
-    "inbox_tab": "Чаты",
-    "inbox_title": "Мои чаты",
-    "inbox_pending_title": "Новые пары",
-    "inbox_active_title": "Разговоры",
-    "inbox_empty_title": "Пока нет пар",
-    "inbox_empty": "Новые пары и разговоры появятся здесь.",
-    "inbox_your_turn": "Ваша очередь написать. Осталось {hours} ч.",
-    "inbox_waiting": "Ждём её первого сообщения. Осталось {hours} ч.",
-    "inbox_either": "Любой из вас может начать разговор. Осталось {hours} ч.",
-    "inbox_activity": "Последняя активность: {time}",
-    "open_chat": "Открыть",
-    "open_chat_error": "Не удалось открыть чат. Вернитесь в чат с ботом и отправьте /matches.",
     "like": BTN_LIKE,
     "pass": BTN_PASS,
     "report": BTN_REPORT,
