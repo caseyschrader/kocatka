@@ -153,6 +153,8 @@ CANNOT_WRITE_TOO_LATE = "24 часа уже прошли, эта пара бол
 CANNOT_WRITE_ALREADY_STARTED = "В этой паре разговор уже начат."
 CANNOT_WRITE_UNAVAILABLE = "Этот разговор больше недоступен."
 
+# Sent once to whoever may write first, when a few hours of the 24 are left.
+EXPIRY_REMINDER = "⏳ Осталось {hours} ч., чтобы написать {name}. Потом пара исчезнет."
 EXPIRED_STARTER = "24 часа прошли, и пара с {name} распалась."
 EXPIRED_WAITER = (
     "{name} не написала в течение 24 часов, и пара распалась. "

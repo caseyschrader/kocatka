@@ -54,7 +54,7 @@ async def main() -> None:
     logging.info("Mini App server on http://%s:%s", settings.web_host, settings.web_port)
 
     await create_missing_matches_once(bot, sessionmaker)
-    expiry_task = asyncio.create_task(run_expiry_loop(bot, sessionmaker))
+    expiry_task = asyncio.create_task(run_expiry_loop(bot, sessionmaker, settings.webapp_url))
     try:
         # Polling: the bot asks Telegram for new messages. No public server needed.
         # Extra keyword arguments become available to middlewares and handlers.

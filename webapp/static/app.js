@@ -10,6 +10,7 @@ tg.expand();  // open at full height
 let text = {};
 let botUsername = "";  // from /api/me, for the invite link
 let busy = false;  // true while a request is running, so a double tap does nothing
+let unreadChats = 0;  // chats with messages the user has not seen, for the Пары badge
 let tab = "browse";  // "browse", "matches", or "chat" while a conversation is open
 
 const screen = document.getElementById("screen");
@@ -280,6 +281,7 @@ async function blockPerson(person) {
 function renderTabs() {
   const buttons = [["browse", text.tab_browse], ["matches", text.tab_matches]].map(([name, label]) => {
     const button = el("button", "tab" + (name === tab ? " active" : ""), label);
+    if (name === "matches" && unreadChats > 0) button.append(el("span", "badge", String(unreadChats)));
     button.addEventListener("click", () => switchTab(name));
     return button;
   });
@@ -289,6 +291,21 @@ function renderTabs() {
 
 function hideTabs() {
   tabs.hidden = true;
+}
+
+function setUnread(count) {
+  if (count === unreadChats) return;
+  unreadChats = count;
+  if (!tabs.hidden) renderTabs();
+}
+
+// Keeps the Пары badge current while the app is open on another screen.
+const UNREAD_POLL_MS = 15000;
+
+async function refreshUnread() {
+  if (document.hidden || tab === "chat") return;
+  const { status, data } = await api("/api/me");
+  if (status === 200) setUnread(data.unread_chats);
 }
 
 async function switchTab(name) {
@@ -327,7 +344,12 @@ function matchRow(match) {
     avatar.append(img);
   }
   const about = el("div", "match-info");
-  about.append(el("h3", null, `${match.name}, ${match.age}`));
+  const title = el("h3", null, `${match.name}, ${match.age}`);
+  if (match.unread > 0) {
+    row.classList.add("has-unread");
+    title.append(el("span", "badge", String(match.unread)));
+  }
+  about.append(title);
   about.append(el("p", "match-status " + match.status, matchStatus(match)));
   row.append(avatar, about);
 
@@ -352,6 +374,7 @@ async function loadMatches() {
   const { status, data } = await api("/api/matches");
   if (tab !== "matches") return;  // the user switched tabs while this was loading
   if (status !== 200) return showError(status);
+  setUnread(data.matches.filter((match) => match.unread > 0).length);
   if (data.matches.length === 0) {
     return showEmptyState({
       icon: "💞",
@@ -572,6 +595,8 @@ async function main() {
   if (me.status !== 200) return showError(me.status);
   botUsername = me.data.bot_username;
   if (!me.data.has_profile) return showNoProfile();
+  unreadChats = me.data.unread_chats;
+  setInterval(refreshUnread, UNREAD_POLL_MS);
   // A new-message ping in the bot opens the app with ?chat=<match id>.
   const chatId = new URLSearchParams(location.search).get("chat");
   if (chatId && /^\d+$/.test(chatId)) return showChat(Number(chatId));

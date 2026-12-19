@@ -119,6 +119,30 @@ class MessageText(Base):
     text: Mapped[str] = mapped_column(String(1000))
 
 
+class MatchReminder(Base):
+    """Marks that the "time is running out" reminder for a match was sent, so it goes once."""
+
+    __tablename__ = "match_reminders"
+
+    match_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("matches.id"), primary_key=True, autoincrement=False
+    )
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChatRead(Base):
+    """How far a user has read a chat, for the unread counts in the Mini App."""
+
+    __tablename__ = "chat_reads"
+
+    match_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("matches.id"), primary_key=True, autoincrement=False
+    )
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    # The id of the newest message (in `messages`) the user has seen.
+    last_read_id: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Block(Base):
     __tablename__ = "blocks"
     __table_args__ = (UniqueConstraint("blocker_id", "blocked_id"),)

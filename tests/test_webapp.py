@@ -165,6 +165,7 @@ async def test_me_for_registered_user(web, bot, chat):
         "first_name": "Аня",
         "has_profile": True,
         "bot_username": "KocatkaTestBot",
+        "unread_chats": 0,
     }
 
 
@@ -177,6 +178,7 @@ async def test_me_for_user_without_profile(web, bot):
         "first_name": None,
         "has_profile": False,
         "bot_username": "KocatkaTestBot",
+        "unread_chats": 0,
     }
 
 
@@ -723,3 +725,35 @@ async def test_unknown_chat_id_is_not_found(web, bot, anya):
     response = await client.get("/api/chat/abc", headers=login(bot, anya.user_id))
 
     assert response.status == 404
+
+
+# --- unread counts ---
+
+
+async def test_unread_counts_until_the_chat_is_opened(web, bot, anya, oleg, pair):
+    client = await web()
+    await _send(client, bot, anya, pair, "Привет!")
+    await _send(client, bot, anya, pair, "Как дела?")
+
+    [his] = await _matches(client, bot, oleg)
+    [hers] = await _matches(client, bot, anya)
+    me = await (await client.get("/api/me", headers=login(bot, oleg.user_id))).json()
+    assert (his["unread"], hers["unread"], me["unread_chats"]) == (2, 0, 1)
+
+    await _chat(client, bot, oleg, pair)
+
+    [his] = await _matches(client, bot, oleg)
+    me = await (await client.get("/api/me", headers=login(bot, oleg.user_id))).json()
+    assert (his["unread"], me["unread_chats"]) == (0, 0)
+
+
+async def test_replying_in_the_bot_counts_as_read(web, bot, anya, oleg, pair):
+    client = await web()
+    await _send(client, bot, anya, pair, "Привет!")
+
+    await oleg.press(f"write:{pair}")
+    await oleg.send_text("Привет, Аня!")
+
+    [his] = await _matches(client, bot, oleg)
+    [hers] = await _matches(client, bot, anya)
+    assert (his["unread"], hers["unread"]) == (0, 1)

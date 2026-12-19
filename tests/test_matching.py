@@ -3,8 +3,8 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from bot import strings
-from bot.db.models import Match, Swipe, utcnow
-from bot.jobs import create_missing_matches_once, expire_matches_once
+from bot.db.models import Event, Match, Swipe, utcnow
+from bot.jobs import create_missing_matches_once, expire_matches_once, remind_expiring_once
 from bot.services import matching
 
 
@@ -305,3 +305,60 @@ async def test_expired_matches_are_not_listed(new_chat, sessionmaker, bot):
     await anya.send_text("/matches")
 
     assert anya.last_text == strings.NO_MATCHES
+
+
+# --- Reminder before expiry ---
+
+
+async def test_reminder_goes_once_to_her_when_4_hours_are_left(new_chat, sessionmaker, bot):
+    anya, oleg = await woman_and_man(new_chat)
+    await like_each_other(oleg, anya)
+    oleg_texts = len(oleg.texts)
+
+    assert await remind_expiring_once(bot, sessionmaker, now=utcnow() + timedelta(hours=19)) == 0
+    assert await remind_expiring_once(bot, sessionmaker, now=utcnow() + timedelta(hours=21)) == 1
+    assert await remind_expiring_once(bot, sessionmaker, now=utcnow() + timedelta(hours=22)) == 0
+
+    assert anya.last_text == strings.EXPIRY_REMINDER.format(name="Олег", hours=3)
+    assert anya.buttons[-3].startswith("write:")
+    assert len(oleg.texts) == oleg_texts
+    async with sessionmaker() as session:
+        event = await session.scalar(
+            select(Event).where(Event.event_type == "expiry_reminder_sent")
+        )
+    assert event.properties == {"match_id": (await all_matches(sessionmaker))[0].id}
+
+
+async def test_reminder_opens_the_app_when_it_is_set_up(new_chat, sessionmaker, bot):
+    anya, oleg = await woman_and_man(new_chat)
+    await like_each_other(oleg, anya)
+    match, = await all_matches(sessionmaker)
+
+    await remind_expiring_once(
+        bot, sessionmaker, "https://app.example", now=utcnow() + timedelta(hours=21)
+    )
+
+    markup = [c.reply_markup for c in anya.calls if getattr(c, "reply_markup", None)][-1]
+    assert markup.inline_keyboard[0][0].web_app.url == f"https://app.example/?chat={match.id}"
+
+
+async def test_no_reminder_once_she_has_written(new_chat, sessionmaker, bot):
+    anya, oleg = await woman_and_man(new_chat)
+    await like_each_other(oleg, anya)
+    await anya.press(write_button(anya))
+    await anya.send_text("Привет")
+
+    assert await remind_expiring_once(bot, sessionmaker, now=utcnow() + timedelta(hours=21)) == 0
+
+
+async def test_same_gender_reminder_goes_to_both(new_chat, sessionmaker, bot):
+    maria = new_chat("Мария")
+    lena = new_chat("Лена")
+    await maria.register(gender="female", pref="women")
+    await lena.register(gender="female", pref="women")
+    await like_each_other(maria, lena)
+
+    await remind_expiring_once(bot, sessionmaker, now=utcnow() + timedelta(hours=21))
+
+    assert maria.last_text == strings.EXPIRY_REMINDER.format(name="Лена", hours=3)
+    assert lena.last_text == strings.EXPIRY_REMINDER.format(name="Мария", hours=3)

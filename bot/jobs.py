@@ -7,7 +7,8 @@ from datetime import datetime
 from aiogram import Bot
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from bot.handlers.matches import announce_expiry, announce_match
+from bot.db.models import utcnow
+from bot.handlers.matches import announce_expiry, announce_match, send_expiry_reminder
 from bot.services import chat, matching
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,25 @@ async def create_missing_matches_once(
     return len(created)
 
 
+async def remind_expiring_once(
+    bot: Bot,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    webapp_url: str = "",
+    now: datetime | None = None,
+) -> int:
+    """Reminds people who may write first that their match expires soon. Once per match."""
+    now = now or utcnow()
+    async with sessionmaker() as session:
+        due = await matching.due_reminders(session, now)
+        for match in due:
+            # Marked first: if sending fails halfway, nobody gets the reminder twice.
+            await matching.mark_reminded(session, match, now)
+            await send_expiry_reminder(bot, session, match, webapp_url, now)
+    if due:
+        logger.info("sent expiry reminders for %d matches", len(due))
+    return len(due)
+
+
 async def purge_old_texts_once(
     sessionmaker: async_sessionmaker[AsyncSession], now: datetime | None = None
 ) -> int:
@@ -52,11 +72,14 @@ async def purge_old_texts_once(
     return deleted
 
 
-async def run_expiry_loop(bot: Bot, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+async def run_expiry_loop(
+    bot: Bot, sessionmaker: async_sessionmaker[AsyncSession], webapp_url: str = ""
+) -> None:
     """Checks once a minute. Also catches up on anything that expired while the bot was off."""
     while True:
         try:
             await expire_matches_once(bot, sessionmaker)
+            await remind_expiring_once(bot, sessionmaker, webapp_url)
             await purge_old_texts_once(sessionmaker)
         except Exception:
             logger.exception("expiry check failed, will retry")

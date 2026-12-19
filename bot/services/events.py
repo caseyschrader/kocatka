@@ -26,6 +26,7 @@ EVENT_TYPES = frozenset({
     "first_message_sent",
     "message_sent",
     "match_expired",
+    "expiry_reminder_sent",
     "match_closed",
     # Safety
     "report",

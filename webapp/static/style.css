@@ -422,3 +422,23 @@ button { font: inherit; cursor: pointer; }
 }
 
 .send:disabled { opacity: 0.5; }
+
+/* --- unread counts --- */
+
+.badge {
+  display: inline-block;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--like);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  vertical-align: 2px;
+}
+
+.match.has-unread h3 { font-weight: 800; }

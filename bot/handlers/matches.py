@@ -88,6 +88,19 @@ async def ping_new_message(bot: Bot, session: AsyncSession, sent, sender_id: int
     await notify(bot, sent.recipient_id, template.format(name=name), markup)
 
 
+async def send_expiry_reminder(bot: Bot, session: AsyncSession, match, webapp_url: str, now) -> None:
+    """Reminds whoever may write first that the match is about to expire."""
+    hours = max(1, math.ceil((as_utc(match.expires_at) - now).total_seconds() / 3600))
+    for user_id in await matching.allowed_starters(session, match):
+        other_id = matching.other_user(match, user_id)
+        name = await _name(session, other_id)
+        if webapp_url:
+            markup = keyboards.open_app_chat(webapp_url, match.id)
+        else:
+            markup = keyboards.write(match.id, other_id)
+        await notify(bot, user_id, strings.EXPIRY_REMINDER.format(name=name, hours=hours), markup)
+
+
 # --- Opening and leaving a chat ---
 
 
