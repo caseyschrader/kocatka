@@ -19,15 +19,22 @@ const tabs = document.getElementById("tabs");
 // --- talking to the server ---
 
 // Every API call carries Telegram's signed login, so the server knows who is asking.
-async function api(path, body) {
+async function api(path, body, method) {
   const options = { headers: { Authorization: "tma " + tg.initData } };
-  if (body !== undefined) {
-    options.method = "POST";
+  if (body instanceof Blob) {
+    options.method = method || "POST";
+    options.headers["Content-Type"] = body.type;
+    options.body = body;
+  } else if (body !== undefined) {
+    options.method = method || "POST";
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
+  } else if (method) {
+    options.method = method;
   }
   const response = await fetch(path, options);
-  const data = response.ok ? await response.json() : null;
+  // Error answers carry {"error": code}, which the profile screen explains.
+  const data = await response.json().catch(() => null);
   return { status: response.status, data };
 }
 
@@ -279,7 +286,7 @@ async function blockPerson(person) {
 // --- tabs ---
 
 function renderTabs() {
-  const buttons = [["browse", text.tab_browse], ["matches", text.tab_matches]].map(([name, label]) => {
+  const buttons = [["browse", text.tab_browse], ["matches", text.tab_matches], ["profile", text.tab_profile]].map(([name, label]) => {
     const button = el("button", "tab" + (name === tab ? " active" : ""), label);
     if (name === "matches" && unreadChats > 0) button.append(el("span", "badge", String(unreadChats)));
     button.addEventListener("click", () => switchTab(name));
@@ -309,9 +316,10 @@ async function refreshUnread() {
 }
 
 async function switchTab(name) {
-  if (busy || name === tab) return;
+  if (busy || profileBusy || name === tab) return;
   haptic("light");
   tab = name;
+  screen.classList.remove("top");
   renderTabs();
   showSpinner();
   await reloadTab();
@@ -319,6 +327,7 @@ async function switchTab(name) {
 
 function reloadTab() {
   if (tab === "chat") return leaveChat();
+  if (tab === "profile") return loadProfile();
   return tab === "browse" ? loadNext() : loadMatches();
 }
 
@@ -587,6 +596,207 @@ async function leaveChat() {
   renderTabs();
   showSpinner();
   await loadMatches();
+}
+
+// --- own profile ---
+
+let profileBusy = false;  // true while a save or photo request runs
+
+function showProfileError(data) {
+  const code = data && data.error;
+  const message = (code && text.profile_errors[code]) || text.error;
+  return dialog({ message, buttons: [{ label: text.ok, value: true, style: "primary" }] });
+}
+
+async function loadProfile() {
+  const { status, data } = await api("/api/profile");
+  if (tab !== "profile") return;
+  if (status !== 200) return showError(status);
+  renderProfile(data.profile);
+}
+
+function section(title, ...children) {
+  const node = el("section", "edit-section");
+  node.append(el("h4", null, title), ...children);
+  return node;
+}
+
+function numberInput(value, limits) {
+  const input = el("input", "edit-number");
+  input.type = "number";
+  input.inputMode = "numeric";
+  input.min = limits.min_age;
+  input.max = limits.max_age;
+  input.value = value;
+  return input;
+}
+
+function photoTiles(profile) {
+  const row = el("div", "photo-tiles");
+  profile.photos.forEach((photo, index) => {
+    const tile = el("button", "photo-tile");
+    const img = el("img");
+    img.alt = "";
+    img.src = photo.url;
+    tile.append(img);
+    if (index === 0) tile.append(el("span", "photo-main", text.photo_main));
+    tile.addEventListener("click", () => photoMenu(profile, photo, index));
+    row.append(tile);
+  });
+  if (profile.photos.length < profile.limits.max_photos) {
+    const add = el("label", "photo-tile photo-add");
+    const input = el("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.hidden = true;
+    input.addEventListener("change", () => {
+      if (input.files.length) uploadPhoto(input.files[0]);
+    });
+    add.append(el("span", "photo-add-plus", "+"), el("span", null, text.photo_add), input);
+    row.append(add);
+  }
+  return row;
+}
+
+function renderProfile(profile) {
+  const { limits } = profile;
+
+  // How others see the card: main photo, name, age, city, bio.
+  const preview = el("div", "card");
+  const info = el("div", "info");
+  info.append(el("h2", null, `${profile.name}, ${profile.age}`), el("div", "city", profile.city));
+  if (profile.bio) info.append(el("p", "bio", profile.bio));
+  preview.append(photoArea(profile.photos.map((photo) => photo.url)), info);
+
+  const bio = el("textarea", "edit-bio");
+  bio.maxLength = limits.bio_max;
+  bio.rows = 4;
+  bio.value = profile.bio;
+  const counter = el("div", "edit-counter", `${bio.value.length}/${limits.bio_max}`);
+  bio.addEventListener("input", () => { counter.textContent = `${bio.value.length}/${limits.bio_max}`; });
+
+  const age = numberInput(profile.age, limits);
+
+  let preference = profile.preference;
+  const prefButtons = el("div", "segmented");
+  for (const [value, label] of Object.entries(text.preferences)) {
+    const button = el("button", "segment" + (value === preference ? " active" : ""), label);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      preference = value;
+      prefButtons.querySelectorAll(".segment").forEach((node) => node.classList.toggle("active", node === button));
+    });
+    prefButtons.append(button);
+  }
+
+  const ageMin = numberInput(profile.age_min, limits);
+  const ageMax = numberInput(profile.age_max, limits);
+  const range = el("div", "edit-range");
+  range.append(el("span", null, text.age_from), ageMin, el("span", null, text.age_to), ageMax);
+
+  const save = el("button", "empty-button primary edit-save", text.save);
+  save.addEventListener("click", async () => {
+    if (profileBusy) return;
+    profileBusy = true;
+    save.disabled = true;
+    try {
+      const body = {
+        bio: bio.value,
+        age: Number(age.value),
+        preference,
+        age_min: Number(ageMin.value),
+        age_max: Number(ageMax.value),
+      };
+      if (![body.age, body.age_min, body.age_max].every(Number.isInteger)) {
+        return showProfileError({ error: "bad_age_range" });
+      }
+      const { status, data } = await api("/api/profile", body);
+      if (status === 400) return showProfileError(data);
+      if (status !== 200) return showError(status);
+      haptic("light");
+      renderProfile(data.profile);
+      const saved = screen.querySelector(".edit-save");
+      saved.textContent = text.saved;
+      setTimeout(() => { saved.textContent = text.save; }, 2000);
+    } finally {
+      profileBusy = false;
+      save.disabled = false;
+    }
+  });
+
+  const form = el("div", "edit");
+  form.append(
+    section(text.photos_title, photoTiles(profile)),
+    section(text.bio_title, bio, counter),
+    section(text.age_title, age),
+    section(text.preference_title, prefButtons),
+    section(text.age_range_title, range),
+    save,
+    el("p", "edit-note", text.profile_note),
+  );
+  screen.classList.add("top");
+  screen.replaceChildren(preview, form);
+}
+
+async function photoMenu(profile, photo, index) {
+  if (profileBusy) return;
+  const buttons = [];
+  if (index > 0) buttons.push({ label: text.photo_make_main, value: "main" });
+  if (profile.photos.length > 1) buttons.push({ label: text.photo_remove, value: "remove", style: "danger" });
+  if (buttons.length === 0) return;
+  buttons.push({ label: text.cancel, value: null, style: "cancel" });
+  const choice = await dialog({ buttons });
+  if (!choice) return;
+  profileBusy = true;
+  try {
+    let result;
+    if (choice === "main") {
+      const ids = profile.photos.map((p) => p.id).filter((id) => id !== photo.id);
+      result = await api("/api/profile/photos/order", { ids: [photo.id, ...ids] });
+    } else {
+      result = await api(`/api/profile/photos/${photo.id}`, undefined, "DELETE");
+    }
+    if (result.status === 400) return showProfileError(result.data);
+    if (result.status !== 200) return showError(result.status);
+    renderProfile(result.data.profile);
+  } finally {
+    profileBusy = false;
+  }
+}
+
+// Phone photos can be 5 MB or more. Shrink to at most 1600 px as JPEG first.
+async function shrink(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  } catch (e) {
+    return file;  // the browser cannot read it: let Telegram decide
+  }
+}
+
+async function uploadPhoto(file) {
+  if (profileBusy) return;
+  profileBusy = true;
+  try {
+    const tiles = screen.querySelector(".photo-add");
+    if (tiles) tiles.replaceChildren(el("span", "photo-uploading", text.photo_uploading));
+    const blob = await shrink(file);
+    const { status, data } = await api("/api/profile/photos", blob);
+    if (status === 400) {
+      await showProfileError(data);
+      return loadProfile();
+    }
+    if (status !== 200) return showError(status);
+    haptic("light");
+    renderProfile(data.profile);
+  } finally {
+    profileBusy = false;
+  }
 }
 
 async function main() {

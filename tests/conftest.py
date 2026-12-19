@@ -11,7 +11,7 @@ import pytest
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
 from aiogram.methods import SendMediaGroup, SendMessage, SendPhoto
-from aiogram.types import Chat, Message
+from aiogram.types import Chat, InputFile, Message, PhotoSize
 
 from bot.app import build_dispatcher
 from bot.db.session import init_db, make_engine, make_sessionmaker
@@ -43,6 +43,11 @@ class FakeSession(BaseSession):
         )
         if isinstance(method, SendMediaGroup):
             return [message]
+        if isinstance(method, SendPhoto) and isinstance(method.photo, InputFile):
+            # An upload: Telegram answers with the new photo's file id.
+            n = next(_ids)
+            size = PhotoSize(file_id=f"uploaded-{n}", file_unique_id=f"u{n}", width=1, height=1)
+            return message.model_copy(update={"photo": [size]})
         return message
 
     async def stream_content(self, *args, **kwargs):

@@ -178,3 +178,113 @@ async def save_profile(session: AsyncSession, new: NewProfile) -> Profile:
     profile = await get_profile(session, new.user_id)
     assert profile is not None
     return profile
+
+
+# --- Editing a saved profile (the Mini App's Профиль tab) ---
+
+
+class ProfileError(ValueError):
+    """A change that breaks a profile rule. `code` says which, for the page."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+async def update_profile(
+    session: AsyncSession,
+    user_id: int,
+    *,
+    bio: str | None = None,
+    age: int | None = None,
+    preference: str | None = None,
+    age_min: int | None = None,
+    age_max: int | None = None,
+    source: str = "app",
+) -> Profile:
+    """Changes the given fields of a saved profile and commits.
+
+    Raises ProfileError for a missing profile or a value outside the rules.
+    Gender is not editable here: it decides who writes first in existing matches.
+    """
+    profile = await get_profile(session, user_id)
+    if profile is None:
+        raise ProfileError("no_profile")
+    changed = []
+    if bio is not None:
+        cleaned = clean_bio(bio)
+        if cleaned is None:
+            raise ProfileError("bad_bio")
+        if cleaned != profile.bio:
+            profile.bio = cleaned
+            changed.append("bio")
+    if age is not None:
+        if not MIN_AGE <= age <= MAX_AGE:
+            raise ProfileError("bad_age")
+        if age != profile.age:
+            profile.age = age
+            changed.append("age")
+    if preference is not None:
+        if preference not in PREFERENCES:
+            raise ProfileError("bad_preference")
+        if preference != profile.preference:
+            profile.preference = preference
+            changed.append("preference")
+    if age_min is not None or age_max is not None:
+        low = profile.age_min if age_min is None else age_min
+        high = profile.age_max if age_max is None else age_max
+        if not MIN_AGE <= low <= high <= MAX_AGE:
+            raise ProfileError("bad_age_range")
+        if (low, high) != (profile.age_min, profile.age_max):
+            profile.age_min, profile.age_max = low, high
+            changed.append("age_range")
+    if changed:
+        log_event(session, "profile_updated", user_id, fields=changed, source=source)
+    await session.commit()
+    return await get_profile(session, user_id)
+
+
+async def add_photo(session: AsyncSession, user_id: int, file_id: str, source: str = "app") -> Photo:
+    """Adds a photo at the end. Raises ProfileError when there are already MAX_PHOTOS."""
+    profile = await get_profile(session, user_id)
+    if profile is None:
+        raise ProfileError("no_profile")
+    if len(profile.photos) >= MAX_PHOTOS:
+        raise ProfileError("too_many_photos")
+    position = max((photo.position for photo in profile.photos), default=-1) + 1
+    photo = Photo(user_id=user_id, file_id=file_id, position=position)
+    session.add(photo)
+    log_event(session, "profile_updated", user_id, fields=["photos"], source=source)
+    await session.commit()
+    return photo
+
+
+async def remove_photo(session: AsyncSession, user_id: int, photo_id: int, source: str = "app") -> None:
+    """Removes one of the user's photos. The last one cannot be removed."""
+    profile = await get_profile(session, user_id)
+    if profile is None:
+        raise ProfileError("no_profile")
+    photo = next((p for p in profile.photos if p.id == photo_id), None)
+    if photo is None:
+        raise ProfileError("not_found")
+    if len(profile.photos) == 1:
+        raise ProfileError("last_photo")
+    await session.delete(photo)
+    log_event(session, "profile_updated", user_id, fields=["photos"], source=source)
+    await session.commit()
+
+
+async def reorder_photos(
+    session: AsyncSession, user_id: int, photo_ids: list[int], source: str = "app"
+) -> None:
+    """Puts the user's photos in this order. The list must name each of them once."""
+    profile = await get_profile(session, user_id)
+    if profile is None:
+        raise ProfileError("no_profile")
+    by_id = {photo.id: photo for photo in profile.photos}
+    if sorted(photo_ids) != sorted(by_id):
+        raise ProfileError("bad_order")
+    for position, photo_id in enumerate(photo_ids):
+        by_id[photo_id].position = position
+    log_event(session, "profile_updated", user_id, fields=["photos"], source=source)
+    await session.commit()
