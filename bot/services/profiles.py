@@ -8,7 +8,9 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from bot.db.models import Block, ChatMessage, Match, Photo, Profile, Report, Swipe, User
+from bot.db.models import (
+    Block, ChatMessage, ChatRead, Match, MatchReminder, Photo, Profile, Report, Swipe, User,
+)
 from bot.services import chat
 from bot.services.events import anonymise_user, log_event
 
@@ -98,6 +100,10 @@ async def delete_user_data(session: AsyncSession, user_id: int) -> None:
         or_(Match.user_a == user_id, Match.user_b == user_id)
     )
     await chat.delete_texts(session, or_(Match.user_a == user_id, Match.user_b == user_id))
+    await session.execute(
+        delete(ChatRead).where(or_(ChatRead.user_id == user_id, ChatRead.match_id.in_(their_matches)))
+    )
+    await session.execute(delete(MatchReminder).where(MatchReminder.match_id.in_(their_matches)))
     await session.execute(delete(ChatMessage).where(ChatMessage.match_id.in_(their_matches)))
     await session.execute(
         delete(Match).where(or_(Match.user_a == user_id, Match.user_b == user_id))

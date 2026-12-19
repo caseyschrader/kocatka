@@ -100,6 +100,8 @@ async def get_me(request: web.Request) -> web.Response:
             "first_name": user.first_name if user else None,
             "has_profile": profile is not None,
             "bot_username": request.app[BOT_USERNAME],
+            # For the badge on the Пары tab.
+            "unread_chats": len(await chat.unread_counts(session, user_id)),
         }
     )
 
@@ -241,8 +243,14 @@ async def get_matches(request: web.Request) -> web.Response:
     user_id = request[USER_ID]
     if await profiles.get_profile(session, user_id) is None:
         return _error(409, "no_profile")
-    entries = [await _match_entry(request, m) for m in await matching.matches_for(session, user_id)]
-    return web.json_response({"matches": [entry for entry in entries if entry is not None]})
+    unread = await chat.unread_counts(session, user_id)
+    entries = []
+    for match in await matching.matches_for(session, user_id):
+        entry = await _match_entry(request, match)
+        if entry is not None:
+            entry["unread"] = unread.get(match.id, 0)
+            entries.append(entry)
+    return web.json_response({"matches": entries})
 
 
 # --- Chat ---
@@ -279,6 +287,8 @@ async def get_chat(request: web.Request) -> web.Response:
     after_id = int(after) if after.isdecimal() else 0
     user_id = request[USER_ID]
     rows = await chat.history(request[SESSION], match.id, after_id)
+    # Opening the chat, or a new message arriving while it is open, counts as read.
+    await chat.mark_all_read(request[SESSION], match.id, user_id)
     return web.json_response(
         {"match": entry, "messages": [_message(*row, user_id) for row in rows]}
     )

@@ -13,11 +13,13 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from bot.db.models import Match, Profile, Swipe, as_utc, utcnow
+from bot.db.models import Match, MatchReminder, Profile, Swipe, as_utc, utcnow
 from bot.services.events import log_event
 from bot.services.browsing import LIKE
 
 MATCH_WINDOW = timedelta(hours=24)
+# Whoever may write first is reminded once when this much of the window is left.
+REMINDER_BEFORE = timedelta(hours=4)
 
 PENDING = "pending"
 ACTIVE = "active"
@@ -222,3 +224,24 @@ async def matches_for(session: AsyncSession, user_id: int) -> list[Match]:
         .order_by(Match.created_at.desc())
     )
     return list(result.all())
+
+
+async def due_reminders(session: AsyncSession, now: datetime | None = None) -> list[Match]:
+    """Pending matches with less than REMINDER_BEFORE left that were not reminded yet."""
+    now = now or utcnow()
+    result = await session.scalars(
+        select(Match).where(
+            Match.status == PENDING,
+            Match.expires_at > now,
+            Match.expires_at <= now + REMINDER_BEFORE,
+            ~select(MatchReminder.match_id).where(MatchReminder.match_id == Match.id).exists(),
+        )
+    )
+    return list(result.all())
+
+
+async def mark_reminded(session: AsyncSession, match: Match, now: datetime | None = None) -> None:
+    now = now or utcnow()
+    session.add(MatchReminder(match_id=match.id, sent_at=now))
+    log_event(session, "expiry_reminder_sent", match.user_a, match.user_b, now, match_id=match.id)
+    await session.commit()

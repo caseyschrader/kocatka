@@ -40,6 +40,7 @@ Set `ADMIN_IDS` in `.env` to numeric Telegram user ids, comma-separated. Not use
 * A like in both directions creates a match with a 24 hour window.
 * Woman and man: only the woman can send the first message. The man is told she has 24 hours.
 * Same gender: either person can start. Whoever sends first wins, the other is told the conversation has started.
+* When 4 hours are left (`REMINDER_BEFORE` in `bot/services/matching.py`), whoever may write first gets one reminder in the bot, with a button that opens the chat.
 * If nobody writes in time, the match expires and both are told. A background check runs every minute inside the bot, and once at startup.
 * After the first message, both people chat freely through the bot.
 
@@ -103,7 +104,7 @@ Telegram only opens Mini Apps over HTTPS, so inside Telegram it works on the ser
 It has two tabs:
 
 * Анкеты: one profile card at a time with Like, Pass, Report and Block.
-* Пары: pending and active matches, with whose turn it is and the hours left. Tapping one opens the chat screen, which checks for new messages every 3 seconds while it is open. The ⋯ button has Report and Block.
+* Пары: pending and active matches, with whose turn it is and the hours left. Tapping one opens the chat screen, which checks for new messages every 3 seconds while it is open. Chats with unseen messages show a count, and so does the Пары tab (refreshed every 15 seconds). Opening a chat, or replying in the bot, marks it as read (`chat_reads` table). The ⋯ button has Report and Block.
 
 To look at the page on the laptop in an ordinary browser, add your own Telegram user id to `.env`:
 
