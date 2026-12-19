@@ -525,3 +525,51 @@ button { font: inherit; cursor: pointer; }
 .edit-save { max-width: none; }
 .edit-save:disabled { opacity: 0.6; }
 .edit-note { margin: 0 0 12px; color: var(--hint); font-size: 13px; line-height: 1.4; text-align: center; }
+
+/* --- Модерация tab --- */
+
+.admin-title { margin: 12px 4px 8px; font-size: 18px; }
+
+.review {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--bg-2);
+}
+
+.review h3 { margin: 10px 0 2px; font-size: 18px; }
+.review .bio { margin-top: 8px; }
+.review-facts { color: var(--hint); font-size: 14px; }
+.report-line { margin: 0 0 10px; font-weight: 600; }
+
+.review-photos { display: flex; gap: 6px; }
+
+.review-photos img, .review-nophoto {
+  width: calc((100% - 12px) / 3);
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--hint);
+}
+
+.review-nophoto { display: flex; align-items: center; justify-content: center; padding: 6px; color: var(--bg); font-size: 12px; text-align: center; }
+
+.review-actions { display: flex; gap: 8px; margin-top: 12px; }
+
+.review-button {
+  flex: 1;
+  height: 42px;
+  border: none;
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.review-button.primary { background: var(--accent); color: var(--accent-text); }
+.review-button.danger { color: var(--danger); }
+
+/* Four tabs for admins: keep each label and its count on one line. */
+.tab { white-space: nowrap; padding: 0 4px; font-size: 14px; }
+.tab .badge { min-width: 18px; height: 18px; margin-left: 4px; padding: 0 5px; line-height: 18px; font-size: 11px; }

@@ -2,7 +2,8 @@ from sqlalchemy import func, select
 
 from bot import strings
 from bot.db.models import (
-    Ban, Block, ChatMessage, ChatRead, Match, MessageText, Photo, Profile, Report, Swipe, User,
+    Ban, Block, ChatMessage, ChatRead, Match, MessageText, Photo, Profile, ProfileReview, Report,
+    Swipe, User,
 )
 from bot.services import matching
 from tests.test_chat import chatting_pair
@@ -242,6 +243,7 @@ async def test_delete_me_removes_everything(new_chat, sessionmaker):
     assert await count(sessionmaker, ChatMessage) == 0
     assert await count(sessionmaker, MessageText) == 0
     assert await count(sessionmaker, ChatRead) == 0
+    assert await count(sessionmaker, ProfileReview, ProfileReview.user_id == uid) == 0
     assert await count(sessionmaker, Report) == 0
     assert await count(sessionmaker, Block) == 0
     # Other people's data is untouched.

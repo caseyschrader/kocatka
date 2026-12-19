@@ -222,6 +222,19 @@ ADMIN_BANNED = "Пользователь {user_id} забанен."
 ADMIN_ALREADY_BANNED = "Пользователь {user_id} уже забанен."
 ADMIN_UNBANNED = "Пользователь {user_id} разбанен."
 ADMIN_NOT_BANNED = "Пользователь {user_id} не был забанен."
+# Moderation queue in the Mini App.
+REJECT_REASON_LABELS = {
+    "photo": "Фото не подходят: нужны ваши собственные фото, где видно лицо",
+    "bio": "Текст анкеты нарушает правила",
+    "fake": "Анкета похожа на фейк",
+    "other": "Анкета не соответствует правилам",
+}
+PROFILE_REJECTED = (
+    "Ваша анкета не прошла проверку и пока не показывается другим.\n"
+    "Причина: {reason}.\n\n"
+    "Исправьте анкету во вкладке «Профиль» в приложении или через /profile, "
+    "и мы посмотрим её снова."
+)
 ADMIN_USAGE = "Использование: /ban <id> [причина] или /unban <id>"
 
 # --- Command menu (shown by Telegram next to the input field) ---
@@ -313,6 +326,22 @@ WEBAPP = {
         "Имя и город берутся из анкеты. Чтобы сменить пол, заполните анкету "
         "заново: /profile в чате с ботом."
     ),
+    # Модерация tab, only for admins.
+    "tab_admin": "Модерация",
+    "admin_profiles": "Новые и изменённые анкеты",
+    "admin_reports": "Жалобы",
+    "admin_empty_title": "Очередь пуста",
+    "admin_empty": "Новых анкет и жалоб нет.",
+    "approve": "Одобрить",
+    "reject": "Отклонить",
+    "reject_title": "Почему отклоняем?",
+    "reject_reasons": REJECT_REASON_LABELS,
+    "dismiss": "Отклонить жалобу",
+    "ban": BTN_BAN,
+    "ban_confirm": "Забанить {name}? Все его или её пары закроются.",
+    "report_line": "{reporter} пожаловался(ась): {reason}",
+    "gender_labels": {"female": "женщина", "male": "мужчина"},
+    "preference_labels": {"women": "ищет женщин", "men": "ищет мужчин", "everyone": "ищет всех"},
     "profile_errors": {
         "bad_bio": BIO_INVALID,
         "bad_age": "Укажите возраст от 18 до 99.",

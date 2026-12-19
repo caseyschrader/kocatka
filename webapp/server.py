@@ -17,6 +17,9 @@ Routes:
     POST /api/profile/photos           an image as the body: adds it as a photo
     DELETE /api/profile/photos/{id}    removes a photo (not the last one)
     POST /api/profile/photos/order     {"ids": [...]}: new photo order
+    GET  /api/admin/queue              admins only: profiles to review and open reports
+    POST /api/admin/review             {"user_id", "decision": "approved" | "rejected", "reason"}
+    POST /api/admin/report             {"report_id", "action": "dismissed" | "banned"}
     GET  /api/photo/{id}  a profile photo, through a signed link from a card (no login needed)
 """
 
@@ -31,9 +34,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bot import strings
 from bot.db.models import Photo, Profile, User, as_utc, utcnow
-from bot.handlers.matches import announce_match, ping_new_message
+from bot.handlers.matches import announce_match, notify, ping_new_message
 from bot.handlers.safety import tell_admins
-from bot.services import browsing, chat, events, matching, profiles, safety
+from bot.services import browsing, chat, events, matching, moderation, profiles, safety
 from webapp.auth import user_id_from_header
 from webapp.photos import fetch_from_telegram, link_is_valid, photo_url
 
@@ -109,6 +112,9 @@ async def get_me(request: web.Request) -> web.Response:
             "bot_username": request.app[BOT_USERNAME],
             # For the badge on the Пары tab.
             "unread_chats": len(await chat.unread_counts(session, user_id)),
+            # Admins get the Модерация tab, with the number of things waiting.
+            "is_admin": user_id in request.app[ADMIN_IDS],
+            "admin_waiting": await _admin_waiting(request) if user_id in request.app[ADMIN_IDS] else 0,
         }
     )
 
@@ -452,6 +458,104 @@ async def post_photo_order(request: web.Request) -> web.Response:
     return await _profile_response(request)
 
 
+# --- Moderation (admins only) ---
+
+
+async def _admin_waiting(request: web.Request) -> int:
+    session = request[SESSION]
+    return len(await moderation.profiles_to_review(session)) + len(
+        await moderation.open_reports(session)
+    )
+
+
+def _admin_only(handler):
+    async def wrapped(request: web.Request) -> web.StreamResponse:
+        if request[USER_ID] not in request.app[ADMIN_IDS]:
+            return _error(403, "not_admin")
+        return await handler(request)
+
+    return wrapped
+
+
+def _review_card(token: str, profile: Profile) -> dict:
+    return {
+        **_card(token, profile),
+        "gender": profile.gender,
+        "preference": profile.preference,
+        "age_min": profile.age_min,
+        "age_max": profile.age_max,
+    }
+
+
+@_admin_only
+async def get_admin_queue(request: web.Request) -> web.Response:
+    session = request[SESSION]
+    token = request.app[BOT].token
+    to_review = [_review_card(token, p) for p in await moderation.profiles_to_review(session)]
+    reports = []
+    for report in await moderation.open_reports(session):
+        reported = await profiles.get_profile(session, report.reported_id)
+        reporter = await session.get(User, report.reporter_id)
+        reports.append(
+            {
+                "report_id": report.id,
+                "reason": report.reason,
+                "created_at": as_utc(report.created_at).isoformat(),
+                "reporter": reporter.first_name if reporter else None,
+                # None when the reported person has since deleted their profile.
+                "reported": _review_card(token, reported) if reported else None,
+                "reported_id": report.reported_id,
+            }
+        )
+    return web.json_response({"profiles": to_review, "reports": reports})
+
+
+async def _json_body(request: web.Request) -> dict | None:
+    try:
+        body = await request.json()
+    except ValueError:
+        return None
+    return body if isinstance(body, dict) else None
+
+
+@_admin_only
+async def post_admin_review(request: web.Request) -> web.Response:
+    body = await _json_body(request)
+    if body is None:
+        return _error(400, "bad_request")
+    user_id, decision = body.get("user_id"), body.get("decision")
+    reason = body.get("reason", "")
+    if (
+        type(user_id) is not int
+        or decision not in (moderation.APPROVED, moderation.REJECTED)
+        or (decision == moderation.REJECTED and reason not in moderation.REJECT_REASONS)
+    ):
+        return _error(400, "bad_request")
+    session = request[SESSION]
+    if not await moderation.review_profile(session, user_id, request[USER_ID], decision, reason):
+        return _error(404, "not_found")
+    if decision == moderation.REJECTED:
+        text = strings.PROFILE_REJECTED.format(reason=strings.REJECT_REASON_LABELS[reason])
+        await notify(request.app[BOT], user_id, text)
+    return web.json_response({"ok": True})
+
+
+@_admin_only
+async def post_admin_report(request: web.Request) -> web.Response:
+    body = await _json_body(request)
+    if body is None:
+        return _error(400, "bad_request")
+    report_id, action = body.get("report_id"), body.get("action")
+    if type(report_id) is not int or action not in (moderation.DISMISSED, moderation.BANNED):
+        return _error(400, "bad_request")
+    report = await moderation.resolve_report(request[SESSION], report_id, request[USER_ID], action)
+    if report is None:
+        return _error(404, "not_found")
+    if action == moderation.BANNED:
+        await notify(request.app[BOT], report.reported_id, strings.BANNED)
+    return web.json_response({"ok": True})
+
+
 # --- Photos ---
 
 
@@ -514,6 +618,9 @@ def build_web_app(
     app.router.add_post("/api/profile/photos", post_photo)
     app.router.add_delete("/api/profile/photos/{photo_id}", delete_photo)
     app.router.add_post("/api/profile/photos/order", post_photo_order)
+    app.router.add_get("/api/admin/queue", get_admin_queue)
+    app.router.add_post("/api/admin/review", post_admin_review)
+    app.router.add_post("/api/admin/report", post_admin_report)
     app.router.add_get("/api/photo/{photo_id}", get_photo)
     return app
 
