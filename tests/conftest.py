@@ -210,6 +210,12 @@ def bot() -> Bot:
 
 
 @pytest.fixture
+def storage():
+    """The dispatcher's conversation state, for code outside the bot that sets it."""
+    return _dispatcher.storage
+
+
+@pytest.fixture
 def admins() -> list[int]:
     """Admin user ids, shared by every user in the test (like ADMIN_IDS in .env)."""
     return []

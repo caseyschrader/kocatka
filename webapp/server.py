@@ -9,6 +9,8 @@ Routes:
     POST /api/swipe       {"target_id", "action": "like" | "pass"}
     POST /api/report      {"target_id", "reason"}
     POST /api/block       {"target_id"}
+    GET  /api/matches     pending and active matches, with whose turn it is
+    POST /api/open_chat   {"match_id"}: opens the chat with that match in the bot chat
     GET  /api/photo/{id}  a profile photo, through a signed link from a card (no login needed)
 """
 
@@ -16,12 +18,14 @@ import logging
 from pathlib import Path
 
 from aiogram import Bot
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.base import BaseStorage, StorageKey
 from aiohttp import web
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bot import strings
-from bot.db.models import Photo, Profile, User
-from bot.handlers.matches import announce_match
+from bot.db.models import Photo, Profile, User, as_utc, utcnow
+from bot.handlers.matches import announce_match, enter_chat
 from bot.handlers.safety import tell_admins
 from bot.services import browsing, events, matching, profiles, safety
 from webapp.auth import user_id_from_header
@@ -39,6 +43,8 @@ DEV_USER_ID = web.AppKey("dev_user_id", object)
 PHOTO_FETCHER = web.AppKey("photo_fetcher", object)
 # The bot's @username without the @, for invite links.
 BOT_USERNAME = web.AppKey("bot_username", str)
+# The bot's conversation state (which chat a user is in), shared with the dispatcher.
+STORAGE = web.AppKey("storage", BaseStorage)
 # Set on each /api/ request by the login middleware.
 USER_ID = web.RequestKey("user_id", int)
 SESSION = web.RequestKey("session", AsyncSession)
@@ -197,6 +203,65 @@ async def post_block(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+# --- Matches ---
+
+
+async def _match_entry(request: web.Request, match) -> dict | None:
+    """One row of the Matches screen, or None if the other person has no profile."""
+    session = request[SESSION]
+    user_id = request[USER_ID]
+    other = await profiles.get_profile(session, matching.other_user(match, user_id))
+    if other is None:
+        return None
+    if match.status == matching.ACTIVE:
+        status, expires_at = "active", None
+    else:
+        expires = as_utc(match.expires_at)
+        if expires <= utcnow():
+            return None  # the expiry job will close it within a minute
+        starters = await matching.allowed_starters(session, match)
+        status = "your_turn" if user_id in starters else "waiting"
+        expires_at = expires.isoformat()
+    photos = other.photos[:1]
+    return {
+        "match_id": match.id,
+        "user_id": other.user_id,
+        "name": other.user.first_name,
+        "age": other.age,
+        "photo": photo_url(request.app[BOT].token, photos[0].id) if photos else None,
+        "status": status,
+        "expires_at": expires_at,
+    }
+
+
+async def get_matches(request: web.Request) -> web.Response:
+    session = request[SESSION]
+    user_id = request[USER_ID]
+    if await profiles.get_profile(session, user_id) is None:
+        return _error(409, "no_profile")
+    entries = [await _match_entry(request, m) for m in await matching.matches_for(session, user_id)]
+    return web.json_response({"matches": [entry for entry in entries if entry is not None]})
+
+
+async def post_open_chat(request: web.Request) -> web.Response:
+    """Puts the user in chat mode in the bot, so the page can close and they just type."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    match_id = body.get("match_id") if isinstance(body, dict) else None
+    if type(match_id) is not int:
+        return _error(400, "bad_request")
+    bot = request.app[BOT]
+    user_id = request[USER_ID]
+    key = StorageKey(bot_id=bot.id, chat_id=user_id, user_id=user_id)
+    state = FSMContext(storage=request.app[STORAGE], key=key)
+    outcome = await enter_chat(bot, state, request[SESSION], match_id, user_id)
+    if outcome != matching.OK:
+        return web.json_response({"ok": False, "reason": outcome})
+    return web.json_response({"ok": True})
+
+
 # --- Photos ---
 
 
@@ -230,6 +295,7 @@ def build_web_app(
     bot: Bot,
     sessionmaker: async_sessionmaker[AsyncSession],
     admin_ids: list[int],
+    storage: BaseStorage,
     dev_user_id: int | None = None,
     photo_fetcher=fetch_from_telegram,
     bot_username: str = "",
@@ -238,6 +304,7 @@ def build_web_app(
     app[BOT] = bot
     app[SESSIONMAKER] = sessionmaker
     app[ADMIN_IDS] = admin_ids
+    app[STORAGE] = storage
     app[DEV_USER_ID] = dev_user_id
     app[PHOTO_FETCHER] = photo_fetcher
     app[BOT_USERNAME] = bot_username
@@ -249,6 +316,8 @@ def build_web_app(
     app.router.add_post("/api/swipe", post_swipe)
     app.router.add_post("/api/report", post_report)
     app.router.add_post("/api/block", post_block)
+    app.router.add_get("/api/matches", get_matches)
+    app.router.add_post("/api/open_chat", post_open_chat)
     app.router.add_get("/api/photo/{photo_id}", get_photo)
     return app
 

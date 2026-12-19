@@ -46,6 +46,7 @@ async def main() -> None:
         bot,
         sessionmaker,
         settings.admin_id_list,
+        dispatcher.storage,
         dev_user_id=settings.dev_user_id,
         bot_username=me.username,
     )

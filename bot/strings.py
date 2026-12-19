@@ -264,6 +264,24 @@ WEBAPP = {
     "open_in_telegram": "Откройте приложение через кнопку в чате с ботом в Telegram.",
     "banned": BANNED,
     "error": "Что-то пошло не так. Закройте приложение и откройте его ещё раз.",
+    # Matches screen. {hours} is replaced by the page.
+    "tab_browse": "Анкеты",
+    "tab_matches": "Пары",
+    "no_matches_title": "Пока нет пар",
+    "no_matches": "Ставьте лайки. Когда симпатия взаимна, пара появится здесь.",
+    "to_browse": "Смотреть анкеты",
+    "match_your_turn": "Ваша очередь написать. Осталось {hours} ч.",
+    "match_waiting": "Ждём её первого сообщения. Осталось {hours} ч.",
+    "match_active": "Разговор начат",
+    "write": BTN_WRITE,
+    "open_chat": BTN_OPEN_CHAT,
+    "more": "Ещё",
+    "cannot_write": {
+        "not_allowed": CANNOT_WRITE_NOT_ALLOWED,
+        "too_late": CANNOT_WRITE_TOO_LATE,
+        "unavailable": CANNOT_WRITE_UNAVAILABLE,
+        "not_found": CANNOT_WRITE_UNAVAILABLE,
+    },
 }
 # /browse offers the Mini App when it is set up.
 BROWSE_IN_APP = "Смотреть анкеты удобнее в приложении. Или продолжайте здесь, в чате."
