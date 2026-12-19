@@ -85,24 +85,36 @@ async def announce_expiry(bot: Bot, session: AsyncSession, match) -> None:
 # --- Opening and leaving a chat ---
 
 
-@router.callback_query(F.data.regexp(r"^write:(\d+)$").as_("found"))
-async def on_write(
-    callback: CallbackQuery, state: FSMContext, session: AsyncSession, found
-) -> None:
-    match_id = int(found.group(1))
-    user_id = callback.from_user.id
-    outcome, match = await matching.check_can_chat(session, match_id, user_id)
-    await callback.answer()
-    if outcome != matching.OK:
-        await callback.message.answer(CANNOT_WRITE[outcome])
-        return
+async def enter_chat(
+    bot: Bot, state: FSMContext, session: AsyncSession, match_id: int, user_id: int
+) -> str:
+    """Puts the user in chat mode with their match and tells them so in the bot chat.
 
+    Used by the Write buttons and by the Mini App. Returns matching.OK or the
+    reason the user cannot write.
+    """
+    outcome, match = await matching.check_can_chat(session, match_id, user_id)
+    if outcome != matching.OK:
+        return outcome
     name = await _name(session, matching.other_user(match, user_id))
     await state.clear()
     await state.set_state(Chat.active)
     await state.update_data(match_id=match_id)
     prompt = strings.ASK_FIRST_MESSAGE if match.status == matching.PENDING else strings.CHAT_OPENED
-    await callback.message.answer(prompt.format(name=name))
+    await notify(bot, user_id, prompt.format(name=name))
+    return matching.OK
+
+
+@router.callback_query(F.data.regexp(r"^write:(\d+)$").as_("found"))
+async def on_write(
+    callback: CallbackQuery, state: FSMContext, session: AsyncSession, found
+) -> None:
+    await callback.answer()
+    outcome = await enter_chat(
+        callback.bot, state, session, int(found.group(1)), callback.from_user.id
+    )
+    if outcome != matching.OK:
+        await callback.message.answer(CANNOT_WRITE[outcome])
 
 
 @router.message(Chat.active, Command("stop", "cancel"))

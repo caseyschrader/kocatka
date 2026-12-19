@@ -18,6 +18,7 @@ from bot.db.models import Block, Event, Report
 from webapp.auth import user_id_from_init_data
 from webapp.photos import link_is_valid, photo_url
 from webapp.server import build_web_app
+from tests.test_matching import like_each_other, write_button
 
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
 
@@ -44,7 +45,7 @@ async def fake_fetch(bot, file_id: str) -> bytes:
 
 
 @pytest.fixture
-async def web(sessionmaker, bot, admins):
+async def web(sessionmaker, bot, admins, storage):
     """Factory for a test client of the web server: `await web()`."""
     clients = []
 
@@ -53,6 +54,7 @@ async def web(sessionmaker, bot, admins):
             bot,
             sessionmaker,
             admins,
+            storage,
             dev_user_id=dev_user_id,
             photo_fetcher=fake_fetch,
             bot_username="KocatkaTestBot",
@@ -502,3 +504,117 @@ async def test_browse_in_chat_button_shows_a_card(anya, oleg):
     await anya.press("browse:chat")
 
     assert anya.shown_ids == [oleg.user_id]
+
+
+# --- matches ---
+
+
+async def _matches(client, bot, user) -> list[dict]:
+    response = await client.get("/api/matches", headers=login(bot, user.user_id))
+    assert response.status == 200
+    return (await response.json())["matches"]
+
+
+async def _open_chat(client, bot, user, match_id) -> dict:
+    response = await client.post(
+        "/api/open_chat", json={"match_id": match_id}, headers=login(bot, user.user_id)
+    )
+    assert response.status == 200
+    return await response.json()
+
+
+async def test_matches_need_a_profile(web, bot):
+    client = await web()
+
+    response = await client.get("/api/matches", headers=login(bot, 777))
+
+    assert response.status == 409
+
+
+async def test_matches_are_empty_before_any_match(web, bot, anya, oleg):
+    client = await web()
+
+    assert await _matches(client, bot, anya) == []
+
+
+async def test_pending_match_shows_whose_turn_it_is(web, bot, anya, oleg):
+    await like_each_other(oleg, anya)
+    client = await web()
+
+    [hers] = await _matches(client, bot, anya)
+    [his] = await _matches(client, bot, oleg)
+
+    assert hers["user_id"] == oleg.user_id
+    assert (hers["name"], hers["age"], hers["status"]) == ("Олег", 27, "your_turn")
+    assert hers["photo"].startswith("/api/photo/") and "sig=" in hers["photo"]
+    expires = datetime.fromisoformat(hers["expires_at"])
+    assert timedelta(hours=23) < expires - datetime.now(timezone.utc) <= timedelta(hours=24)
+    assert (his["name"], his["status"]) == ("Аня", "waiting")
+    assert his["match_id"] == hers["match_id"]
+
+
+async def test_started_conversation_shows_as_active(web, bot, anya, oleg):
+    await like_each_other(oleg, anya)
+    await anya.press(write_button(anya))
+    await anya.send_text("Привет!")
+    client = await web()
+
+    [his] = await _matches(client, bot, oleg)
+
+    assert (his["status"], his["expires_at"]) == ("active", None)
+
+
+async def test_blocked_match_disappears(web, bot, anya, oleg):
+    await like_each_other(oleg, anya)
+    client = await web()
+
+    await client.post("/api/block", json={"target_id": oleg.user_id}, headers=login(bot, anya.user_id))
+
+    assert await _matches(client, bot, anya) == []
+    assert await _matches(client, bot, oleg) == []
+
+
+async def test_open_chat_from_app_lets_her_write_in_the_bot(web, bot, anya, oleg):
+    await like_each_other(oleg, anya)
+    client = await web()
+    [match] = await _matches(client, bot, anya)
+
+    assert await _open_chat(client, bot, anya, match["match_id"]) == {"ok": True}
+    assert anya.last_text == strings.ASK_FIRST_MESSAGE.format(name="Олег")
+
+    await anya.send_text("Привет!")
+    assert oleg.last_text == strings.FIRST_MESSAGE_RECEIVED.format(name="Аня", text="Привет!")
+
+
+async def test_open_chat_refuses_him_before_she_writes(web, bot, anya, oleg):
+    await like_each_other(oleg, anya)
+    client = await web()
+    [match] = await _matches(client, bot, oleg)
+    texts_before = len(anya.texts)
+
+    result = await _open_chat(client, bot, oleg, match["match_id"])
+    await oleg.send_text("Привет!")
+
+    assert result == {"ok": False, "reason": "not_allowed"}
+    assert len(anya.texts) == texts_before
+
+
+async def test_open_chat_refuses_someone_elses_match(web, bot, anya, oleg, new_chat):
+    await like_each_other(oleg, anya)
+    client = await web()
+    [match] = await _matches(client, bot, anya)
+    stranger = new_chat("Ира")
+    await stranger.register()
+
+    result = await _open_chat(client, bot, stranger, match["match_id"])
+
+    assert result == {"ok": False, "reason": "not_found"}
+
+
+@pytest.mark.parametrize("body", [{}, {"match_id": "1"}, {"match_id": True}, []])
+async def test_open_chat_rejects_bad_requests(web, bot, anya, body):
+    client = await web()
+
+    response = await client.post("/api/open_chat", json=body, headers=login(bot, anya.user_id))
+
+    assert response.status == 400

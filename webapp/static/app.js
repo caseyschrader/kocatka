@@ -1,4 +1,5 @@
-// The Mini App page: one profile card at a time, with Like and Pass.
+// The Mini App page. Two tabs: profile cards one at a time with Like and Pass,
+// and the list of matches with a button that opens the chat in the bot.
 // All visible text comes from /api/strings (bot/strings.py).
 "use strict";
 
@@ -9,8 +10,10 @@ tg.expand();  // open at full height
 let text = {};
 let botUsername = "";  // from /api/me, for the invite link
 let busy = false;  // true while a request is running, so a double tap does nothing
+let tab = "browse";  // "browse" or "matches"
 
 const screen = document.getElementById("screen");
+const tabs = document.getElementById("tabs");
 
 // --- talking to the server ---
 
@@ -39,6 +42,7 @@ function el(tag, className, content) {
 }
 
 function showMessage(message) {
+  hideTabs();
   screen.replaceChildren(el("p", "message", message));
 }
 
@@ -72,6 +76,7 @@ function showNoMore() {
 }
 
 function showNoProfile() {
+  hideTabs();
   showEmptyState({
     icon: "📝",
     title: text.no_profile_title,
@@ -149,8 +154,8 @@ function showCard(card) {
   const safety = el("div", "safety");
   const report = el("button", "link", text.report);
   const block = el("button", "link", text.block);
-  report.addEventListener("click", () => reportCard(card));
-  block.addEventListener("click", () => blockCard(card));
+  report.addEventListener("click", () => reportPerson(card));
+  block.addEventListener("click", () => blockPerson(card));
   safety.append(report, block);
   info.append(safety);
 
@@ -172,6 +177,7 @@ function showCard(card) {
 
 async function loadNext() {
   const { status, data } = await api("/api/next");
+  if (tab !== "browse") return;  // the user switched tabs while this was loading
   if (status !== 200) return showError(status);
   if (data.card === null) return showNoMore();
   showCard(data.card);
@@ -226,7 +232,9 @@ async function swipe(card, action) {
   }
 }
 
-async function reportCard(card) {
+// Report and Block work on a card or a match: both have user_id and name.
+// Afterwards the current tab reloads, so that person disappears from it.
+async function reportPerson(person) {
   if (busy) return;
   const reasons = Object.entries(text.report_reasons).map(([value, label]) => ({ label, value }));
   const reason = await dialog({
@@ -236,19 +244,19 @@ async function reportCard(card) {
   if (!reason) return;
   busy = true;
   try {
-    const { status } = await api("/api/report", { target_id: card.user_id, reason });
+    const { status } = await api("/api/report", { target_id: person.user_id, reason });
     if (status !== 200) return showError(status);
     await dialog({ message: text.report_sent, buttons: [{ label: text.ok, value: true, style: "primary" }] });
-    await loadNext();
+    await reloadTab();
   } finally {
     busy = false;
   }
 }
 
-async function blockCard(card) {
+async function blockPerson(person) {
   if (busy) return;
   const sure = await dialog({
-    message: text.block_confirm.replace("{name}", card.name),
+    message: text.block_confirm.replace("{name}", person.name),
     buttons: [
       { label: text.block, value: true, style: "danger" },
       { label: text.cancel, value: null, style: "cancel" },
@@ -257,9 +265,129 @@ async function blockCard(card) {
   if (!sure) return;
   busy = true;
   try {
-    const { status } = await api("/api/block", { target_id: card.user_id });
+    const { status } = await api("/api/block", { target_id: person.user_id });
     if (status !== 200) return showError(status);
-    await loadNext();
+    await reloadTab();
+  } finally {
+    busy = false;
+  }
+}
+
+// --- tabs ---
+
+function renderTabs() {
+  const buttons = [["browse", text.tab_browse], ["matches", text.tab_matches]].map(([name, label]) => {
+    const button = el("button", "tab" + (name === tab ? " active" : ""), label);
+    button.addEventListener("click", () => switchTab(name));
+    return button;
+  });
+  tabs.replaceChildren(...buttons);
+  tabs.hidden = false;
+}
+
+function hideTabs() {
+  tabs.hidden = true;
+}
+
+async function switchTab(name) {
+  if (busy || name === tab) return;
+  haptic("light");
+  tab = name;
+  renderTabs();
+  showSpinner();
+  await reloadTab();
+}
+
+function reloadTab() {
+  return tab === "browse" ? loadNext() : loadMatches();
+}
+
+// --- matches ---
+
+function hoursLeft(expiresAt) {
+  return Math.max(1, Math.ceil((Date.parse(expiresAt) - Date.now()) / 3600000));
+}
+
+function matchStatus(match) {
+  if (match.status === "active") return text.match_active;
+  const template = match.status === "your_turn" ? text.match_your_turn : text.match_waiting;
+  return template.replace("{hours}", hoursLeft(match.expires_at));
+}
+
+function matchRow(match) {
+  const row = el("div", "match");
+  const avatar = el("div", "avatar");
+  if (match.photo) {
+    const img = el("img");
+    img.alt = "";
+    img.src = match.photo;
+    avatar.append(img);
+  }
+  const about = el("div", "match-info");
+  about.append(el("h3", null, `${match.name}, ${match.age}`));
+  about.append(el("p", "match-status " + match.status, matchStatus(match)));
+  row.append(avatar, about);
+
+  if (match.status !== "waiting") {
+    const label = match.status === "active" ? text.open_chat : text.write;
+    const write = el("button", "match-write", label);
+    write.addEventListener("click", () => openChat(match));
+    about.append(write);
+  }
+  const more = el("button", "match-more", "⋯");
+  more.setAttribute("aria-label", text.more);
+  more.addEventListener("click", () => matchMenu(match));
+  row.append(more);
+  return row;
+}
+
+async function loadMatches() {
+  const { status, data } = await api("/api/matches");
+  if (tab !== "matches") return;  // the user switched tabs while this was loading
+  if (status !== 200) return showError(status);
+  if (data.matches.length === 0) {
+    return showEmptyState({
+      icon: "💞",
+      title: text.no_matches_title,
+      message: text.no_matches,
+      buttons: [{ label: text.to_browse, style: "primary", onClick: () => switchTab("browse") }],
+    });
+  }
+  const list = el("div", "matches");
+  data.matches.forEach((match) => list.append(matchRow(match)));
+  screen.replaceChildren(list);
+  window.scrollTo(0, 0);
+}
+
+async function matchMenu(match) {
+  if (busy) return;
+  const choice = await dialog({
+    title: match.name,
+    buttons: [
+      { label: text.report, value: "report" },
+      { label: text.block, value: "block", style: "danger" },
+      { label: text.cancel, value: null, style: "cancel" },
+    ],
+  });
+  if (choice === "report") await reportPerson(match);
+  if (choice === "block") await blockPerson(match);
+}
+
+// The bot puts the user in the chat with this person, then the page closes
+// and they type their message in the bot chat as usual.
+async function openChat(match) {
+  if (busy) return;
+  busy = true;
+  try {
+    haptic("medium");
+    const { status, data } = await api("/api/open_chat", { match_id: match.match_id });
+    if (status !== 200) return showError(status);
+    if (data.ok) return tg.close();
+    await dialog({
+      message: text.cannot_write[data.reason] || text.error,
+      buttons: [{ label: text.ok, value: true, style: "primary" }],
+    });
+    await loadMatches();
   } finally {
     busy = false;
   }
@@ -271,6 +399,7 @@ async function main() {
   if (me.status !== 200) return showError(me.status);
   botUsername = me.data.bot_username;
   if (!me.data.has_profile) return showNoProfile();
+  renderTabs();
   await loadNext();
 }
 
