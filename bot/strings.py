@@ -108,6 +108,7 @@ BROWSE_HINT = "Отправьте /browse, чтобы смотреть анке�
 BTN_LIKE = "❤️ Нравится"
 BTN_PASS = "Пропустить"
 NO_MORE_PROFILES = "Пока анкеты закончились. Загляните позже: /browse."
+PHOTO_ADDED_IN_APP = "📷 Это фото добавлено в вашу анкету."
 NO_PHOTO = "Фото для тестовой анкеты не добавлено."
 
 # --- Matches ---
@@ -291,6 +292,36 @@ WEBAPP = {
     "chat_start": "Начните разговор. Осталось {hours} ч.",
     "chat_no_messages": "Здесь пока нет сообщений.",
     "too_long": MESSAGE_TOO_LONG,
+    # Профиль tab.
+    "tab_profile": "Профиль",
+    "photos_title": "Фото",
+    "photo_main": "Главное",
+    "photo_make_main": "Сделать главным",
+    "photo_remove": "Удалить фото",
+    "photo_add": "Добавить",
+    "photo_uploading": "Загружаем фото…",
+    "bio_title": "О себе",
+    "age_title": "Ваш возраст",
+    "preference_title": ASK_PREFERENCE,
+    "preferences": {"women": BTN_PREF_WOMEN, "men": BTN_PREF_MEN, "everyone": BTN_PREF_EVERYONE},
+    "age_range_title": "Кого показывать по возрасту",
+    "age_from": "от",
+    "age_to": "до",
+    "save": "Сохранить",
+    "saved": "Сохранено ✓",
+    "profile_note": (
+        "Имя и город берутся из анкеты. Чтобы сменить пол, заполните анкету "
+        "заново: /profile в чате с ботом."
+    ),
+    "profile_errors": {
+        "bad_bio": BIO_INVALID,
+        "bad_age": "Укажите возраст от 18 до 99.",
+        "bad_age_range": "Укажите возраст от 18 до 99, и «от» не больше, чем «до».",
+        "bad_preference": "Выберите, с кем хотите познакомиться.",
+        "too_many_photos": "Можно загрузить не больше 3 фотографий.",
+        "last_photo": PHOTO_NEEDED,
+        "bad_photo": "Не получилось загрузить это фото. Попробуйте другое.",
+    },
     "cannot_write": {
         "not_allowed": CANNOT_WRITE_NOT_ALLOWED,
         "too_late": CANNOT_WRITE_TOO_LATE,

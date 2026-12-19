@@ -442,3 +442,86 @@ button { font: inherit; cursor: pointer; }
 }
 
 .match.has-unread h3 { font-weight: 800; }
+
+/* --- Профиль tab --- */
+
+.screen.top { justify-content: flex-start; }
+
+.edit { display: flex; flex-direction: column; gap: 18px; padding: 18px 4px 0; }
+.edit-section h4 { margin: 0 0 8px; font-size: 15px; color: var(--hint); font-weight: 600; }
+
+.photo-tiles { display: flex; gap: 8px; }
+
+.photo-tile {
+  position: relative;
+  flex: 0 0 calc((100% - 16px) / 3);
+  aspect-ratio: 4 / 5;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg-2);
+  color: var(--hint);
+}
+
+.photo-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.photo-main {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.photo-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  border: 2px dashed var(--hint);
+  font-size: 14px;
+}
+
+.photo-add-plus { font-size: 32px; line-height: 1; }
+.photo-uploading { padding: 0 6px; text-align: center; font-size: 13px; }
+
+.edit-bio, .edit-number {
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 12px;
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+
+.edit-bio { resize: vertical; line-height: 1.4; }
+.edit-counter { margin-top: 4px; text-align: right; color: var(--hint); font-size: 12px; }
+.edit-number { width: 90px; }
+.edit-range { display: flex; align-items: center; gap: 10px; color: var(--hint); }
+
+.segmented { display: flex; gap: 6px; }
+
+.segment {
+  flex: 1;
+  height: 40px;
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-2);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.segment.active { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+
+.edit-save { max-width: none; }
+.edit-save:disabled { opacity: 0.6; }
+.edit-note { margin: 0 0 12px; color: var(--hint); font-size: 13px; line-height: 1.4; text-align: center; }

@@ -12,6 +12,11 @@ Routes:
     GET  /api/matches     pending and active matches, with whose turn it is
     GET  /api/chat/{id}   one match and its messages; ?after=<message id> for only newer ones
     POST /api/chat/{id}   {"text"}: sends a message, with the women-first rule
+    GET  /api/profile     the user's own profile, for the Профиль tab
+    POST /api/profile     {"bio", "age", "preference", "age_min", "age_max"}, any of them
+    POST /api/profile/photos           an image as the body: adds it as a photo
+    DELETE /api/profile/photos/{id}    removes a photo (not the last one)
+    POST /api/profile/photos/order     {"ids": [...]}: new photo order
     GET  /api/photo/{id}  a profile photo, through a signed link from a card (no login needed)
 """
 
@@ -19,6 +24,8 @@ import logging
 from pathlib import Path
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError
+from aiogram.types import BufferedInputFile
 from aiohttp import web
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -319,6 +326,132 @@ async def post_chat(request: web.Request) -> web.Response:
     )
 
 
+# --- Own profile ---
+
+# Phones send photos of a few MB. Telegram itself accepts up to 10 MB.
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+EDITABLE_INTS = ("age", "age_min", "age_max")
+
+
+def _own_profile(token: str, profile: Profile) -> dict:
+    return {
+        "name": profile.user.first_name,
+        "gender": profile.gender,
+        "age": profile.age,
+        "city": profile.city,
+        "bio": profile.bio,
+        "preference": profile.preference,
+        "age_min": profile.age_min,
+        "age_max": profile.age_max,
+        "photos": [{"id": p.id, "url": photo_url(token, p.id)} for p in profile.photos],
+        "limits": {
+            "min_age": profiles.MIN_AGE,
+            "max_age": profiles.MAX_AGE,
+            "bio_max": profiles.BIO_MAX_LENGTH,
+            "max_photos": profiles.MAX_PHOTOS,
+        },
+    }
+
+
+async def _profile_response(request: web.Request) -> web.Response:
+    profile = await profiles.get_profile(request[SESSION], request[USER_ID])
+    if profile is None:
+        return _error(409, "no_profile")
+    return web.json_response({"profile": _own_profile(request.app[BOT].token, profile)})
+
+
+async def get_own_profile(request: web.Request) -> web.Response:
+    return await _profile_response(request)
+
+
+async def post_own_profile(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return _error(400, "bad_request")
+    changes = {}
+    for key in EDITABLE_INTS:
+        if key in body:
+            if type(body[key]) is not int:
+                return _error(400, "bad_request")
+            changes[key] = body[key]
+    for key in ("bio", "preference"):
+        if key in body:
+            if not isinstance(body[key], str):
+                return _error(400, "bad_request")
+            changes[key] = body[key]
+    try:
+        await profiles.update_profile(request[SESSION], request[USER_ID], **changes)
+    except profiles.ProfileError as error:
+        return _error(409 if error.code == "no_profile" else 400, error.code)
+    return await _profile_response(request)
+
+
+async def post_photo(request: web.Request) -> web.Response:
+    """Uploads the image to Telegram through the bot chat, then keeps only its file id.
+
+    The user sees the photo arrive in their chat with the bot, with a note that
+    it was added to their profile. The server never keeps the image itself.
+    """
+    session = request[SESSION]
+    user_id = request[USER_ID]
+    profile = await profiles.get_profile(session, user_id)
+    if profile is None:
+        return _error(409, "no_profile")
+    if len(profile.photos) >= profiles.MAX_PHOTOS:
+        return _error(400, "too_many_photos")
+    if not request.content_type.startswith("image/"):
+        return _error(400, "bad_photo")
+    data = await request.read()
+    if not data:
+        return _error(400, "bad_photo")
+    try:
+        sent = await request.app[BOT].send_photo(
+            user_id,
+            BufferedInputFile(data, filename="photo.jpg"),
+            caption=strings.PHOTO_ADDED_IN_APP,
+        )
+    except TelegramAPIError:
+        logger.warning("Telegram refused an uploaded photo", exc_info=True)
+        return _error(400, "bad_photo")
+    if not sent.photo:
+        return _error(400, "bad_photo")
+    try:
+        await profiles.add_photo(session, user_id, sent.photo[-1].file_id)
+    except profiles.ProfileError as error:
+        return _error(400, error.code)
+    return await _profile_response(request)
+
+
+async def delete_photo(request: web.Request) -> web.Response:
+    raw_id = request.match_info["photo_id"]
+    if not raw_id.isdecimal():
+        return _error(404, "not_found")
+    try:
+        await profiles.remove_photo(request[SESSION], request[USER_ID], int(raw_id))
+    except profiles.ProfileError as error:
+        status = {"no_profile": 409, "not_found": 404}.get(error.code, 400)
+        return _error(status, error.code)
+    return await _profile_response(request)
+
+
+async def post_photo_order(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    ids = body.get("ids") if isinstance(body, dict) else None
+    if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+        return _error(400, "bad_request")
+    try:
+        await profiles.reorder_photos(request[SESSION], request[USER_ID], ids)
+    except profiles.ProfileError as error:
+        return _error(409 if error.code == "no_profile" else 400, error.code)
+    return await _profile_response(request)
+
+
 # --- Photos ---
 
 
@@ -357,7 +490,7 @@ def build_web_app(
     bot_username: str = "",
     webapp_url: str = "",
 ) -> web.Application:
-    app = web.Application(middlewares=[login_and_session])
+    app = web.Application(middlewares=[login_and_session], client_max_size=MAX_UPLOAD_BYTES)
     app[BOT] = bot
     app[SESSIONMAKER] = sessionmaker
     app[ADMIN_IDS] = admin_ids
@@ -376,6 +509,11 @@ def build_web_app(
     app.router.add_get("/api/matches", get_matches)
     app.router.add_get("/api/chat/{match_id}", get_chat)
     app.router.add_post("/api/chat/{match_id}", post_chat)
+    app.router.add_get("/api/profile", get_own_profile)
+    app.router.add_post("/api/profile", post_own_profile)
+    app.router.add_post("/api/profile/photos", post_photo)
+    app.router.add_delete("/api/profile/photos/{photo_id}", delete_photo)
+    app.router.add_post("/api/profile/photos/order", post_photo_order)
     app.router.add_get("/api/photo/{photo_id}", get_photo)
     return app
 

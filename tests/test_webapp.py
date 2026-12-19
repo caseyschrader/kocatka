@@ -757,3 +757,159 @@ async def test_replying_in_the_bot_counts_as_read(web, bot, anya, oleg, pair):
     [his] = await _matches(client, bot, oleg)
     [hers] = await _matches(client, bot, anya)
     assert (his["unread"], hers["unread"]) == (0, 1)
+
+
+# --- own profile ---
+
+
+async def _profile(client, bot, user) -> dict:
+    response = await client.get("/api/profile", headers=login(bot, user.user_id))
+    assert response.status == 200
+    return (await response.json())["profile"]
+
+
+async def _edit(client, bot, user, body):
+    return await client.post("/api/profile", json=body, headers=login(bot, user.user_id))
+
+
+async def _upload(client, bot, user, data=b"\xff\xd8jpeg", content_type="image/jpeg"):
+    headers = {**login(bot, user.user_id), "Content-Type": content_type}
+    return await client.post("/api/profile/photos", data=data, headers=headers)
+
+
+async def test_profile_shows_own_details(web, bot, oleg):
+    client = await web()
+
+    profile = await _profile(client, bot, oleg)
+
+    assert (profile["name"], profile["age"], profile["bio"]) == ("Олег", 27, "О себе: Олег")
+    assert (profile["preference"], profile["age_min"], profile["age_max"]) == ("women", 18, 99)
+    assert len(profile["photos"]) == 2
+    assert profile["limits"]["max_photos"] == 3
+
+
+async def test_profile_needs_a_profile(web, bot):
+    client = await web()
+
+    response = await client.get("/api/profile", headers=login(bot, 777))
+
+    assert response.status == 409
+
+
+async def test_edit_profile_saves_and_logs_which_fields(web, bot, anya, sessionmaker):
+    client = await web()
+
+    response = await _edit(
+        client, bot, anya, {"bio": "  Люблю кофе  ", "age": 30, "age_min": 25, "age_max": 40}
+    )
+
+    profile = (await response.json())["profile"]
+    assert (profile["bio"], profile["age"], profile["age_min"], profile["age_max"]) == (
+        "Люблю кофе", 30, 25, 40,
+    )
+    async with sessionmaker() as session:
+        event = (
+            await session.scalars(
+                select(Event).where(Event.event_type == "profile_updated").order_by(Event.event_id)
+            )
+        ).all()[-1]
+    assert event.properties == {"fields": ["bio", "age", "age_range"], "source": "app"}
+
+
+async def test_changed_preference_changes_who_is_shown(web, bot, anya, oleg):
+    client = await web()
+
+    await _edit(client, bot, anya, {"preference": "women"})
+    response = await client.get("/api/next", headers=login(bot, anya.user_id))
+
+    assert await response.json() == {"card": None}
+
+
+@pytest.mark.parametrize(
+    "body, code",
+    [
+        ({"bio": ""}, "bad_bio"),
+        ({"bio": "я" * 501}, "bad_bio"),
+        ({"age": 17}, "bad_age"),
+        ({"age_min": 40, "age_max": 30}, "bad_age_range"),
+        ({"age_min": 17}, "bad_age_range"),
+        ({"preference": "cats"}, "bad_preference"),
+        ({"age": "30"}, "bad_request"),
+        ({"bio": 5}, "bad_request"),
+    ],
+)
+async def test_edit_profile_rejects_bad_values(web, bot, anya, body, code):
+    client = await web()
+
+    response = await _edit(client, bot, anya, body)
+
+    assert response.status == 400
+    assert await response.json() == {"error": code}
+
+
+async def test_upload_adds_a_photo_through_the_bot_chat(web, bot, anya):
+    client = await web()
+
+    response = await _upload(client, bot, anya)
+
+    profile = (await response.json())["profile"]
+    assert len(profile["photos"]) == 2
+    upload = anya.photos[-1]
+    assert upload.caption == strings.PHOTO_ADDED_IN_APP
+    assert profile["photos"][-1]["url"].startswith("/api/photo/")
+
+
+async def test_upload_stops_at_three_photos(web, bot, oleg):
+    client = await web()
+    await _upload(client, bot, oleg)
+
+    response = await _upload(client, bot, oleg)
+
+    assert response.status == 400
+    assert await response.json() == {"error": "too_many_photos"}
+
+
+async def test_upload_must_be_an_image(web, bot, anya):
+    client = await web()
+
+    response = await _upload(client, bot, anya, data=b"hello", content_type="text/plain")
+
+    assert response.status == 400
+
+
+async def test_remove_photo_but_never_the_last(web, bot, oleg, anya):
+    client = await web()
+    first, second = (await _profile(client, bot, oleg))["photos"]
+
+    response = await client.delete(
+        f"/api/profile/photos/{first['id']}", headers=login(bot, oleg.user_id)
+    )
+    assert [p["id"] for p in (await response.json())["profile"]["photos"]] == [second["id"]]
+
+    response = await client.delete(
+        f"/api/profile/photos/{second['id']}", headers=login(bot, oleg.user_id)
+    )
+    assert await response.json() == {"error": "last_photo"}
+
+    response = await client.delete(
+        f"/api/profile/photos/{second['id']}", headers=login(bot, anya.user_id)
+    )
+    assert response.status == 404
+
+
+async def test_reorder_photos(web, bot, oleg):
+    client = await web()
+    first, second = (await _profile(client, bot, oleg))["photos"]
+    headers = login(bot, oleg.user_id)
+
+    response = await client.post(
+        "/api/profile/photos/order", json={"ids": [second["id"], first["id"]]}, headers=headers
+    )
+    assert [p["id"] for p in (await response.json())["profile"]["photos"]] == [
+        second["id"], first["id"],
+    ]
+
+    response = await client.post(
+        "/api/profile/photos/order", json={"ids": [second["id"]]}, headers=headers
+    )
+    assert await response.json() == {"error": "bad_order"}
