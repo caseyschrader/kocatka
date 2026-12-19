@@ -13,7 +13,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from bot.db.models import ChatMessage, Match, Profile, Swipe, as_utc, utcnow
+from bot.db.models import Match, Profile, Swipe, as_utc, utcnow
 from bot.services.events import log_event
 from bot.services.browsing import LIKE
 
@@ -160,15 +160,6 @@ async def check_can_chat(
     if outcome == ALREADY_STARTED:
         return OK, match
     return outcome, match
-
-
-async def record_message(
-    session: AsyncSession, match_id: int, sender_id: int, recipient_id: int, length: int
-) -> None:
-    """Notes that a message was relayed. The text is not stored."""
-    session.add(ChatMessage(match_id=match_id, sender_id=sender_id, length=length))
-    log_event(session, "message_sent", sender_id, recipient_id, match_id=match_id, length=length)
-    await session.commit()
 
 
 async def start_conversation(

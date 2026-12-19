@@ -24,7 +24,8 @@ ASK_CONSENT = (
     "• текст о себе\n"
     "• ваши фотографии\n"
     "• ваши лайки, пары, жалобы и блокировки\n"
-    "• когда вы отправляли сообщения в чате (сам текст сообщений мы не храним)\n"
+    "• ваши сообщения в чатах, чтобы показывать переписку. Текст хранится "
+    "до 30 дней и удаляется раньше, если пара закрыта или вы удалили аккаунт\n"
     "• ваши действия в боте, для статистики\n\n"
     "Анкету увидят другие пользователи бота. "
     "Ваш юзернейм и номер телефона мы никому не показываем. "
@@ -142,6 +143,10 @@ NOT_DELIVERED = "Не удалось доставить сообщение. Во
 CHAT_LEFT = "Вы вышли из чата. Вернуться можно через /matches."
 BTN_REPLY = "↩️ Ответить"
 BTN_OPEN_CHAT = "💬 Открыть чат"
+# Sent by the bot when someone writes in the Mini App. The text itself stays in the app.
+PING_NEW_MESSAGE = "💬 Новое сообщение от {name}."
+PING_FIRST_MESSAGE = "💬 {name} начинает разговор с вами!"
+BTN_OPEN_APP_CHAT = "Открыть чат"
 
 CANNOT_WRITE_NOT_ALLOWED = "В этой паре первой пишет девушка. Мы сообщим, когда она напишет."
 CANNOT_WRITE_TOO_LATE = "24 часа уже прошли, эта пара больше не активна."
@@ -278,11 +283,18 @@ WEBAPP = {
     "write": BTN_WRITE,
     "open_chat": BTN_OPEN_CHAT,
     "more": "Ещё",
+    "back": "Назад",
+    "message_placeholder": "Сообщение",
+    "send": "Отправить",
+    "chat_start": "Начните разговор. Осталось {hours} ч.",
+    "chat_no_messages": "Здесь пока нет сообщений.",
+    "too_long": MESSAGE_TOO_LONG,
     "cannot_write": {
         "not_allowed": CANNOT_WRITE_NOT_ALLOWED,
         "too_late": CANNOT_WRITE_TOO_LATE,
         "unavailable": CANNOT_WRITE_UNAVAILABLE,
         "not_found": CANNOT_WRITE_UNAVAILABLE,
+        "already_started": CANNOT_WRITE_ALREADY_STARTED,
     },
 }
 # /browse offers the Mini App when it is set up.

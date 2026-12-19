@@ -73,6 +73,14 @@ def open_app(webapp_url: str) -> InlineKeyboardMarkup:
     )
 
 
+def open_app_chat(webapp_url: str, match_id: int) -> InlineKeyboardMarkup:
+    """Opens the Mini App straight into one conversation."""
+    url = f"{webapp_url}/?chat={match_id}"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=strings.BTN_OPEN_APP_CHAT, web_app=WebAppInfo(url=url))]]
+    )
+
+
 # All chat entry buttons send "write:<match id>". The handler decides whether
 # that means writing the first message or continuing the conversation.
 

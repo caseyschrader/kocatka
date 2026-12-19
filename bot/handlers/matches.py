@@ -18,12 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot import keyboards, strings
 from bot.db.models import User, as_utc, utcnow
-from bot.services import matching, profiles
+from bot.services import chat, matching, profiles
 
 router = Router()
 logger = logging.getLogger(__name__)
-
-MAX_MESSAGE = 1000
 
 CANNOT_WRITE = {
     matching.NOT_ALLOWED: strings.CANNOT_WRITE_NOT_ALLOWED,
@@ -82,6 +80,14 @@ async def announce_expiry(bot: Bot, session: AsyncSession, match) -> None:
         await notify(bot, user_id, text.format(name=name))
 
 
+async def ping_new_message(bot: Bot, session: AsyncSession, sent, sender_id: int, webapp_url: str) -> None:
+    """Tells the recipient of a message sent in the Mini App. The text stays in the app."""
+    name = await _name(session, sender_id)
+    template = strings.PING_FIRST_MESSAGE if sent.is_first else strings.PING_NEW_MESSAGE
+    markup = keyboards.open_app_chat(webapp_url, sent.message.match_id) if webapp_url else None
+    await notify(bot, sent.recipient_id, template.format(name=name), markup)
+
+
 # --- Opening and leaving a chat ---
 
 
@@ -133,43 +139,29 @@ async def on_stop_outside_chat(message: Message) -> None:
 
 @router.message(Chat.active, F.text, ~F.text.startswith("/"))
 async def on_chat_text(message: Message, state: FSMContext, session: AsyncSession) -> None:
-    if len(message.text) > MAX_MESSAGE:
+    if len(message.text) > chat.MAX_LENGTH:
         await message.answer(strings.MESSAGE_TOO_LONG)
         return
 
     match_id = (await state.get_data())["match_id"]
     sender_id = message.from_user.id
-    outcome, match = await matching.check_can_chat(session, match_id, sender_id)
+    outcome, sent = await chat.send(session, match_id, sender_id, message.text)
     if outcome != matching.OK:
         await state.clear()
         await message.answer(CANNOT_WRITE[outcome])
         return
 
-    is_first = match.status == matching.PENDING
-    if is_first:
-        outcome = await matching.start_conversation(session, match_id, sender_id)
-        if outcome == matching.ALREADY_STARTED:
-            # Same-gender pair and the other person was a moment faster.
-            # The conversation is running now, so this goes through as a reply.
-            is_first = False
-        elif outcome != matching.OK:
-            await state.clear()
-            await message.answer(CANNOT_WRITE[outcome])
-            return
-
-    other_id = matching.other_user(match, sender_id)
     name = await _name(session, sender_id)
-    template = strings.FIRST_MESSAGE_RECEIVED if is_first else strings.RELAYED_MESSAGE
+    template = strings.FIRST_MESSAGE_RECEIVED if sent.is_first else strings.RELAYED_MESSAGE
     delivered = await notify(
         message.bot,
-        other_id,
+        sent.recipient_id,
         template.format(name=name, text=message.text),
         keyboards.reply(match_id, sender_id),
     )
-    await matching.record_message(session, match_id, sender_id, other_id, len(message.text))
     if not delivered:
         await message.answer(strings.NOT_DELIVERED)
-    elif is_first:
+    elif sent.is_first:
         await message.answer(strings.FIRST_MESSAGE_SENT)
 
 

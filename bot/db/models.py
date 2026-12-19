@@ -92,7 +92,7 @@ class Match(Base):
 
 
 class ChatMessage(Base):
-    """One relayed message. The text itself is never stored, only that it happened."""
+    """One chat message: who, when, how long. The text is kept apart, in MessageText."""
 
     __tablename__ = "messages"
 
@@ -101,6 +101,22 @@ class ChatMessage(Base):
     sender_id: Mapped[int] = mapped_column(BigInteger, index=True)
     length: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MessageText(Base):
+    """The text of a chat message, so the Mini App can show the conversation.
+
+    Kept apart from `messages` so it can be wiped without losing the statistics:
+    when the match is closed (block, report, ban), on /delete_me, and in any case
+    after a fixed number of days (bot/services/chat.py, TEXT_RETENTION).
+    """
+
+    __tablename__ = "message_texts"
+
+    message_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("messages.id"), primary_key=True, autoincrement=False
+    )
+    text: Mapped[str] = mapped_column(String(1000))
 
 
 class Block(Base):
