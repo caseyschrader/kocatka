@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 from sqlalchemy import select
 
 from bot import strings
-from bot.db.models import ChatMessage
+from bot.db.models import ChatMessage, MessageText, utcnow
+from bot.services import chat
 from tests.test_matching import like_each_other, woman_and_man, write_button
 
 
@@ -56,14 +59,41 @@ async def test_no_usernames_are_shared(new_chat):
     assert str(anya.user_id) not in sent_to_oleg
 
 
-async def test_message_text_is_not_stored(new_chat, sessionmaker):
+async def test_message_text_is_kept_apart_from_statistics(new_chat, sessionmaker):
     anya, oleg = await chatting_pair(new_chat)
     await anya.send_text("Секрет")
 
     async with sessionmaker() as session:
         rows = (await session.scalars(select(ChatMessage))).all()
+        texts = (await session.scalars(select(MessageText.text))).all()
     assert [(r.sender_id, r.length) for r in rows] == [(anya.user_id, 7), (anya.user_id, 6)]
     assert not hasattr(ChatMessage, "text")
+    assert sorted(texts) == ["Привет!", "Секрет"]
+
+
+async def test_old_text_is_deleted_but_statistics_stay(new_chat, sessionmaker):
+    anya, oleg = await chatting_pair(new_chat)
+
+    async with sessionmaker() as session:
+        kept = await chat.purge_old_texts(session, now=utcnow() + timedelta(days=29))
+        deleted = await chat.purge_old_texts(session, now=utcnow() + timedelta(days=31))
+        texts = (await session.scalars(select(MessageText))).all()
+        messages = (await session.scalars(select(ChatMessage))).all()
+    assert (kept, deleted) == (0, 1)
+    assert texts == []
+    assert len(messages) == 1
+
+
+async def test_block_deletes_the_text_of_the_conversation(new_chat, sessionmaker):
+    anya, oleg = await chatting_pair(new_chat)
+
+    await oleg.press(f"blockyes:{anya.user_id}")
+
+    async with sessionmaker() as session:
+        texts = (await session.scalars(select(MessageText))).all()
+        messages = (await session.scalars(select(ChatMessage))).all()
+    assert texts == []
+    assert len(messages) == 1
 
 
 async def test_stop_leaves_the_chat(new_chat):

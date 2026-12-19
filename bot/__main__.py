@@ -46,9 +46,9 @@ async def main() -> None:
         bot,
         sessionmaker,
         settings.admin_id_list,
-        dispatcher.storage,
         dev_user_id=settings.dev_user_id,
         bot_username=me.username,
+        webapp_url=settings.webapp_url,
     )
     web_runner = await start_web_server(web_app, settings.web_host, settings.web_port)
     logging.info("Mini App server on http://%s:%s", settings.web_host, settings.web_port)

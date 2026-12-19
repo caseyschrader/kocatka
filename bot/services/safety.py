@@ -4,6 +4,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.db.models import Ban, Block, Match, Report
+from bot.services import chat
 from bot.services.events import log_event
 from bot.services.matching import ACTIVE, CLOSED, PENDING
 
@@ -11,6 +12,8 @@ REPORT_REASONS = ("fake", "rude", "explicit", "minor", "other")
 
 
 async def _close_matches(session: AsyncSession, reason: str, *conditions) -> None:
+    """Closes the open matches that fit and deletes their message text."""
+    await chat.delete_texts(session, Match.status.in_((PENDING, ACTIVE)), *conditions)
     result = await session.execute(
         update(Match)
         .where(Match.status.in_((PENDING, ACTIVE)), *conditions)

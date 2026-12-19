@@ -1,5 +1,5 @@
 // The Mini App page. Two tabs: profile cards one at a time with Like and Pass,
-// and the list of matches with a button that opens the chat in the bot.
+// and the list of matches. Tapping a match opens its chat screen.
 // All visible text comes from /api/strings (bot/strings.py).
 "use strict";
 
@@ -10,7 +10,7 @@ tg.expand();  // open at full height
 let text = {};
 let botUsername = "";  // from /api/me, for the invite link
 let busy = false;  // true while a request is running, so a double tap does nothing
-let tab = "browse";  // "browse" or "matches"
+let tab = "browse";  // "browse", "matches", or "chat" while a conversation is open
 
 const screen = document.getElementById("screen");
 const tabs = document.getElementById("tabs");
@@ -226,7 +226,7 @@ async function swipe(card, action) {
           { label: text.match_keep_browsing, value: "browse" },
         ],
       });
-      if (choice === "chat") return tg.close();  // back to the bot chat
+      if (choice === "chat") return showChat(data.match.match_id);
     }
     await loadNext();
   } finally {
@@ -301,6 +301,7 @@ async function switchTab(name) {
 }
 
 function reloadTab() {
+  if (tab === "chat") return leaveChat();
   return tab === "browse" ? loadNext() : loadMatches();
 }
 
@@ -333,12 +334,16 @@ function matchRow(match) {
   if (match.status !== "waiting") {
     const label = match.status === "active" ? text.open_chat : text.write;
     const write = el("button", "match-write", label);
-    write.addEventListener("click", () => openChat(match));
     about.append(write);
   }
+  // The whole row opens the chat, the ⋯ button only its menu.
+  row.addEventListener("click", () => showChat(match.match_id));
   const more = el("button", "match-more", "⋯");
   more.setAttribute("aria-label", text.more);
-  more.addEventListener("click", () => matchMenu(match));
+  more.addEventListener("click", (event) => {
+    event.stopPropagation();
+    matchMenu(match);
+  });
   row.append(more);
   return row;
 }
@@ -375,24 +380,190 @@ async function matchMenu(match) {
   if (choice === "block") await blockPerson(match);
 }
 
-// The bot puts the user in the chat with this person, then the page closes
-// and they type their message in the bot chat as usual.
-async function openChat(match) {
-  if (busy) return;
-  busy = true;
+// --- chat ---
+
+const POLL_MS = 3000;  // how often an open chat asks for new messages
+let chatState = null;  // { matchId, match, lastId, timer } while a chat is open
+
+function chatTime(iso) {
+  return new Date(iso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+}
+
+function bubble(message) {
+  const node = el("div", "bubble" + (message.mine ? " mine" : ""));
+  node.append(el("div", "bubble-text", message.text), el("div", "bubble-time", chatTime(message.sent_at)));
+  return node;
+}
+
+function canWrite(match) {
+  return match.status === "active" || match.status === "your_turn";
+}
+
+// The line shown when there are no messages yet.
+function chatHint(match) {
+  if (match.status === "your_turn") return text.chat_start.replace("{hours}", hoursLeft(match.expires_at));
+  if (match.status === "waiting") return matchStatus(match);
+  return text.chat_no_messages;
+}
+
+function scrollToBottom() {
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+function setBackButton(visible) {
   try {
-    haptic("medium");
-    const { status, data } = await api("/api/open_chat", { match_id: match.match_id });
-    if (status !== 200) return showError(status);
-    if (data.ok) return tg.close();
+    if (visible) {
+      tg.BackButton.onClick(leaveChat);
+      tg.BackButton.show();
+    } else {
+      tg.BackButton.offClick(leaveChat);
+      tg.BackButton.hide();
+    }
+  } catch (e) { /* not in Telegram: the page has its own back button */ }
+}
+
+function renderChat(messages) {
+  const { match } = chatState;
+  const header = el("div", "chat-header");
+  const back = el("button", "chat-back", "‹");
+  back.setAttribute("aria-label", text.back);
+  back.addEventListener("click", leaveChat);
+  const avatar = el("div", "avatar small");
+  if (match.photo) {
+    const img = el("img");
+    img.alt = "";
+    img.src = match.photo;
+    avatar.append(img);
+  }
+  const more = el("button", "match-more", "⋯");
+  more.setAttribute("aria-label", text.more);
+  more.addEventListener("click", () => matchMenu(match));
+  header.append(back, avatar, el("h3", null, `${match.name}, ${match.age}`), more);
+
+  const list = el("div", "messages");
+  if (messages.length === 0) list.append(el("p", "chat-hint", chatHint(match)));
+  messages.forEach((message) => list.append(bubble(message)));
+
+  const nodes = [header, list];
+  if (canWrite(match)) {
+    const composer = el("form", "composer");
+    const input = el("textarea");
+    input.rows = 1;
+    input.maxLength = 1000;
+    input.placeholder = text.message_placeholder;
+    // Grow with the text, up to a few lines.
+    input.addEventListener("input", () => {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight, 120) + "px";
+    });
+    const send = el("button", "send", "➤");
+    send.type = "submit";
+    send.setAttribute("aria-label", text.send);
+    composer.append(input, send);
+    composer.addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendMessage(input, send);
+    });
+    nodes.push(composer);
+  } else if (messages.length > 0) {
+    list.append(el("p", "chat-hint", chatHint(match)));
+  }
+  screen.classList.add("chat-mode");
+  screen.replaceChildren(...nodes);
+  scrollToBottom();
+}
+
+async function showChat(matchId) {
+  stopPolling();
+  tab = "chat";
+  hideTabs();
+  showSpinner();
+  const { status, data } = await api(`/api/chat/${matchId}`);
+  if (tab !== "chat") return;
+  if (status === 404) {
     await dialog({
-      message: text.cannot_write[data.reason] || text.error,
+      message: text.cannot_write.unavailable,
       buttons: [{ label: text.ok, value: true, style: "primary" }],
     });
-    await loadMatches();
-  } finally {
-    busy = false;
+    return leaveChat();
   }
+  if (status !== 200) return showError(status);
+  chatState = { matchId, match: data.match, lastId: 0, timer: null };
+  updateLastId(data.messages);
+  renderChat(data.messages);
+  setBackButton(true);
+  chatState.timer = setInterval(pollChat, POLL_MS);
+}
+
+function updateLastId(messages) {
+  for (const message of messages) chatState.lastId = Math.max(chatState.lastId, message.id);
+}
+
+// Adds messages to the open chat, skipping any already shown.
+function appendMessages(messages) {
+  const fresh = messages.filter((message) => message.id > chatState.lastId);
+  if (fresh.length === 0) return;
+  const list = screen.querySelector(".messages");
+  list.querySelectorAll(".chat-hint").forEach((hint) => hint.remove());
+  fresh.forEach((message) => list.append(bubble(message)));
+  updateLastId(fresh);
+  scrollToBottom();
+}
+
+async function pollChat() {
+  if (!chatState || document.hidden) return;
+  const { matchId, lastId } = chatState;
+  const { status, data } = await api(`/api/chat/${matchId}?after=${lastId}`);
+  if (!chatState || chatState.matchId !== matchId) return;  // left the chat meanwhile
+  if (status === 404) return showChat(matchId);  // blocked or ended: shows the notice
+  if (status !== 200) return;
+  if (data.match.status !== chatState.match.status) {
+    // For example she wrote first, so now he can reply: show the input box.
+    return showChat(matchId);
+  }
+  appendMessages(data.messages);
+}
+
+async function sendMessage(input, send) {
+  const body = input.value.trim();
+  if (!body || send.disabled) return;
+  if (body.length > 1000) {
+    return dialog({ message: text.too_long, buttons: [{ label: text.ok, value: true, style: "primary" }] });
+  }
+  send.disabled = true;
+  try {
+    const { status, data } = await api(`/api/chat/${chatState.matchId}`, { text: body });
+    if (status !== 200) return showError(status);
+    if (!data.ok) {
+      await dialog({
+        message: text.cannot_write[data.reason] || text.error,
+        buttons: [{ label: text.ok, value: true, style: "primary" }],
+      });
+      return showChat(chatState.matchId);
+    }
+    haptic("light");
+    input.value = "";
+    input.style.height = "auto";
+    if (chatState.match.status !== "active") return showChat(chatState.matchId);
+    appendMessages([data.message]);
+  } finally {
+    send.disabled = false;
+  }
+}
+
+function stopPolling() {
+  if (chatState && chatState.timer) clearInterval(chatState.timer);
+  chatState = null;
+}
+
+async function leaveChat() {
+  stopPolling();
+  setBackButton(false);
+  screen.classList.remove("chat-mode");
+  tab = "matches";
+  renderTabs();
+  showSpinner();
+  await loadMatches();
 }
 
 async function main() {
@@ -401,6 +572,9 @@ async function main() {
   if (me.status !== 200) return showError(me.status);
   botUsername = me.data.bot_username;
   if (!me.data.has_profile) return showNoProfile();
+  // A new-message ping in the bot opens the app with ?chat=<match id>.
+  const chatId = new URLSearchParams(location.search).get("chat");
+  if (chatId && /^\d+$/.test(chatId)) return showChat(Number(chatId));
   renderTabs();
   await loadNext();
 }

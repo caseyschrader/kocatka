@@ -20,7 +20,9 @@ Status: milestone 7 (Docker and server deploy). See `docs/DEPLOY.md` for running
 
 ## Chat
 
-A Write, Reply or Open chat button puts you in a chat with that person. Everything you type goes to them through the bot until you send `/stop`. Text only for now. Only the fact that a message was sent (who, when, length) is stored, never the text.
+People can chat in the Mini App (Пары tab, tap a match) or in the bot. In the bot, a Write, Reply or Open chat button puts you in a chat with that person, and everything you type goes to them until you send `/stop`. Text only for now.
+
+Both ways save the message, so the app can show the conversation. The text sits in its own table, `message_texts`, apart from the statistics in `messages` (who, when, length). The text is deleted when the match is closed (block, report or ban), on `/delete_me`, and in any case after 30 days (`TEXT_RETENTION` in `bot/services/chat.py`, checked every minute). A message sent in the app reaches the other person as a short bot notice with an Open chat button, without the text.
 
 ## Safety
 
@@ -101,7 +103,7 @@ Telegram only opens Mini Apps over HTTPS, so inside Telegram it works on the ser
 It has two tabs:
 
 * Анкеты: one profile card at a time with Like, Pass, Report and Block.
-* Пары: pending and active matches, with whose turn it is and the hours left. Write or Open chat puts the user in the chat with that person in the bot (as the bot's own Write button does) and closes the app, so they just type. The ⋯ button has Report and Block.
+* Пары: pending and active matches, with whose turn it is and the hours left. Tapping one opens the chat screen, which checks for new messages every 3 seconds while it is open. The ⋯ button has Report and Block.
 
 To look at the page on the laptop in an ordinary browser, add your own Telegram user id to `.env`:
 

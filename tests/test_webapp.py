@@ -46,19 +46,19 @@ async def fake_fetch(bot, file_id: str) -> bytes:
 
 
 @pytest.fixture
-async def web(sessionmaker, bot, admins, storage):
+async def web(sessionmaker, bot, admins):
     """Factory for a test client of the web server: `await web()`."""
     clients = []
 
-    async def make(dev_user_id: int | None = None) -> TestClient:
+    async def make(dev_user_id: int | None = None, webapp_url: str = "") -> TestClient:
         app = build_web_app(
             bot,
             sessionmaker,
             admins,
-            storage,
             dev_user_id=dev_user_id,
             photo_fetcher=fake_fetch,
             bot_username="KocatkaTestBot",
+            webapp_url=webapp_url,
         )
         client = TestClient(TestServer(app))
         await client.start_server()
@@ -319,7 +319,10 @@ async def test_mutual_like_in_app_creates_match_and_tells_both_in_chat(web, bot,
         headers=login(bot, anya.user_id),
     )
 
-    assert await response.json() == {"recorded": True, "match": {"name": "Олег"}}
+    result = await response.json()
+    assert result["recorded"] is True
+    assert result["match"]["name"] == "Олег"
+    assert type(result["match"]["match_id"]) is int
     assert strings.MATCH_YOU_WRITE_FIRST.format(name="Олег") in anya.texts
     assert strings.MATCH_SHE_WRITES_FIRST.format(name="Аня") in oleg.texts
 
@@ -527,14 +530,6 @@ async def _matches(client, bot, user) -> list[dict]:
     return (await response.json())["matches"]
 
 
-async def _open_chat(client, bot, user, match_id) -> dict:
-    response = await client.post(
-        "/api/open_chat", json={"match_id": match_id}, headers=login(bot, user.user_id)
-    )
-    assert response.status == 200
-    return await response.json()
-
-
 async def test_matches_need_a_profile(web, bot):
     client = await web()
 
@@ -586,47 +581,145 @@ async def test_blocked_match_disappears(web, bot, anya, oleg):
     assert await _matches(client, bot, oleg) == []
 
 
-async def test_open_chat_from_app_lets_her_write_in_the_bot(web, bot, anya, oleg):
+
+
+# --- chat in the app ---
+
+
+async def _chat(client, bot, user, match_id, after=None):
+    query = f"?after={after}" if after is not None else ""
+    return await client.get(f"/api/chat/{match_id}{query}", headers=login(bot, user.user_id))
+
+
+async def _send(client, bot, user, match_id, text) -> dict:
+    response = await client.post(
+        f"/api/chat/{match_id}", json={"text": text}, headers=login(bot, user.user_id)
+    )
+    assert response.status == 200
+    return await response.json()
+
+
+@pytest.fixture
+async def pair(anya, oleg):
+    """Аня and Олег with a pending match. Returns its id."""
     await like_each_other(oleg, anya)
+    return int(write_button(anya).split(":")[1])
+
+
+def web_app_urls(user) -> list[str]:
+    return [
+        button.web_app.url
+        for call in user.calls
+        if getattr(call, "reply_markup", None) is not None
+        for row in call.reply_markup.inline_keyboard
+        for button in row
+        if button.web_app
+    ]
+
+
+async def test_she_writes_first_in_the_app(web, bot, anya, oleg, pair, sessionmaker):
+    client = await web(webapp_url="https://app.example")
+
+    result = await _send(client, bot, anya, pair, "  Привет из приложения!  ")
+
+    assert result["ok"] is True
+    assert result["message"]["text"] == "Привет из приложения!"
+    assert result["message"]["mine"] is True
+    # Олег gets a ping that opens this chat in the app. The text is not in the bot chat.
+    assert oleg.last_text == strings.PING_FIRST_MESSAGE.format(name="Аня")
+    assert "Привет из приложения!" not in " ".join(oleg.texts)
+    assert web_app_urls(oleg)[-1] == f"https://app.example/?chat={pair}"
+    async with sessionmaker() as session:
+        sent = await session.scalar(select(Event).where(Event.event_type == "message_sent"))
+    assert sent.properties["source"] == "app"
+
+
+async def test_both_see_the_conversation(web, bot, anya, oleg, pair):
     client = await web()
-    [match] = await _matches(client, bot, anya)
+    await _send(client, bot, anya, pair, "Привет!")
+    await _send(client, bot, oleg, pair, "Привет, Аня!")
 
-    assert await _open_chat(client, bot, anya, match["match_id"]) == {"ok": True}
-    assert anya.last_text == strings.ASK_FIRST_MESSAGE.format(name="Олег")
+    hers = await (await _chat(client, bot, anya, pair)).json()
+    his = await (await _chat(client, bot, oleg, pair)).json()
 
-    await anya.send_text("Привет!")
-    assert oleg.last_text == strings.FIRST_MESSAGE_RECEIVED.format(name="Аня", text="Привет!")
+    assert [(m["text"], m["mine"]) for m in hers["messages"]] == [
+        ("Привет!", True),
+        ("Привет, Аня!", False),
+    ]
+    assert [m["mine"] for m in his["messages"]] == [False, True]
+    assert hers["match"]["status"] == "active"
+    assert hers["match"]["name"] == "Олег"
+    assert anya.last_text == strings.PING_NEW_MESSAGE.format(name="Олег")
 
 
-async def test_open_chat_refuses_him_before_she_writes(web, bot, anya, oleg):
-    await like_each_other(oleg, anya)
+async def test_after_returns_only_newer_messages(web, bot, anya, oleg, pair):
     client = await web()
-    [match] = await _matches(client, bot, oleg)
-    texts_before = len(anya.texts)
+    first = (await _send(client, bot, anya, pair, "Раз"))["message"]
+    await _send(client, bot, anya, pair, "Два")
 
-    result = await _open_chat(client, bot, oleg, match["match_id"])
-    await oleg.send_text("Привет!")
+    newer = await (await _chat(client, bot, oleg, pair, after=first["id"])).json()
+
+    assert [m["text"] for m in newer["messages"]] == ["Два"]
+
+
+async def test_messages_sent_in_the_bot_show_in_the_app(web, bot, anya, oleg, pair):
+    await anya.press(write_button(anya))
+    await anya.send_text("Из бота")
+    client = await web()
+
+    his = await (await _chat(client, bot, oleg, pair)).json()
+
+    assert [m["text"] for m in his["messages"]] == ["Из бота"]
+
+
+async def test_he_cannot_write_first_in_the_app(web, bot, anya, oleg, pair, sessionmaker):
+    client = await web()
+
+    result = await _send(client, bot, oleg, pair, "Привет")
+    his = await (await _chat(client, bot, oleg, pair)).json()
 
     assert result == {"ok": False, "reason": "not_allowed"}
-    assert len(anya.texts) == texts_before
+    assert his["messages"] == []
+    assert his["match"]["status"] == "waiting"
 
 
-async def test_open_chat_refuses_someone_elses_match(web, bot, anya, oleg, new_chat):
-    await like_each_other(oleg, anya)
-    client = await web()
-    [match] = await _matches(client, bot, anya)
+async def test_strangers_cannot_read_or_write(web, bot, anya, oleg, pair, new_chat):
     stranger = new_chat("Ира")
     await stranger.register()
+    client = await web()
+    await _send(client, bot, anya, pair, "Привет!")
 
-    result = await _open_chat(client, bot, stranger, match["match_id"])
+    response = await _chat(client, bot, stranger, pair)
+    result = await _send(client, bot, stranger, pair, "Привет")
 
-    assert result == {"ok": False, "reason": "not_found"}
+    assert response.status == 404
+    assert result == {"ok": False, "reason": "unavailable"}
 
 
-@pytest.mark.parametrize("body", [{}, {"match_id": "1"}, {"match_id": True}, []])
-async def test_open_chat_rejects_bad_requests(web, bot, anya, body):
+async def test_blocked_chat_is_gone(web, bot, anya, oleg, pair):
+    client = await web()
+    await _send(client, bot, anya, pair, "Привет!")
+
+    await client.post("/api/block", json={"target_id": anya.user_id}, headers=login(bot, oleg.user_id))
+    response = await _chat(client, bot, anya, pair)
+    result = await _send(client, bot, anya, pair, "Ты где?")
+
+    assert response.status == 404
+    assert result == {"ok": False, "reason": "unavailable"}
+
+
+@pytest.mark.parametrize("body", [{}, {"text": ""}, {"text": "   "}, {"text": 5}, {"text": "я" * 1001}, []])
+async def test_send_rejects_bad_requests(web, bot, anya, pair, body):
     client = await web()
 
-    response = await client.post("/api/open_chat", json=body, headers=login(bot, anya.user_id))
+    response = await client.post(f"/api/chat/{pair}", json=body, headers=login(bot, anya.user_id))
 
     assert response.status == 400
+
+
+async def test_unknown_chat_id_is_not_found(web, bot, anya):
+    client = await web()
+
+    response = await client.get("/api/chat/abc", headers=login(bot, anya.user_id))
+
+    assert response.status == 404
