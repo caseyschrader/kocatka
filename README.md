@@ -98,6 +98,11 @@ Then open your bot in Telegram and send `/start`. Stop the bot with Ctrl+C.
 The bot also runs a small web server for the Telegram Mini App (`webapp/`), on http://127.0.0.1:8080.
 Telegram only opens Mini Apps over HTTPS, so inside Telegram it works on the server (see `docs/DEPLOY.md`, step 7).
 
+It has two tabs:
+
+* Анкеты: one profile card at a time with Like, Pass, Report and Block.
+* Пары: pending and active matches, with whose turn it is and the hours left. Write or Open chat puts the user in the chat with that person in the bot (as the bot's own Write button does) and closes the app, so they just type. The ⋯ button has Report and Block.
+
 To look at the page on the laptop in an ordinary browser, add your own Telegram user id to `.env`:
 
 ```

@@ -24,6 +24,37 @@ html, body {
 
 button { font: inherit; cursor: pointer; }
 
+/* --- tabs at the top: profiles and matches --- */
+
+.tabs {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 8px 12px;
+  background: var(--bg);
+}
+
+.tabs[hidden] { display: none; }
+
+.tab {
+  flex: 1;
+  height: 36px;
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-2);
+  color: var(--hint);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.tab.active { background: var(--accent); color: var(--accent-text); }
+
+.tabs:not([hidden]) + .screen { min-height: calc(100vh - 52px); }
+
 .screen {
   min-height: 100vh;
   max-width: 480px;
@@ -217,3 +248,63 @@ button { font: inherit; cursor: pointer; }
 .sheet-button.primary { background: var(--accent); color: var(--accent-text); }
 .sheet-button.danger { color: var(--danger); font-weight: 600; }
 .sheet-button.cancel { background: none; color: var(--hint); }
+
+/* --- the matches list --- */
+
+.matches {
+  align-self: stretch;
+  margin-bottom: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.match {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 8px 10px 10px;
+  border-radius: 14px;
+  background: var(--bg-2);
+}
+
+.avatar {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--hint);
+}
+
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.match-info { flex: 1; min-width: 0; padding-top: 4px; }
+.match-info h3 { margin: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match-status { margin: 2px 0 0; color: var(--hint); font-size: 14px; line-height: 1.3; }
+.match-status.your_turn { color: var(--like); font-weight: 600; }
+
+.match-write {
+  margin-top: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.match-write:active { transform: scale(0.97); }
+
+.match-more {
+  flex: none;
+  align-self: flex-start;
+  width: 32px;
+  height: 36px;
+  border: none;
+  background: none;
+  color: var(--hint);
+  font-size: 20px;
+}
