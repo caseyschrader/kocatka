@@ -20,6 +20,7 @@ Routes:
     GET  /api/admin/queue              admins only: profiles to review and open reports
     POST /api/admin/review             {"user_id", "decision": "approved" | "rejected", "reason"}
     POST /api/admin/report             {"report_id", "action": "dismissed" | "banned"}
+    GET  /api/admin/stats              admins only: the pilot dashboard (analytics/queries)
     GET  /api/photo/{id}  a profile photo, through a signed link from a card (no login needed)
 """
 
@@ -32,6 +33,7 @@ from aiogram.types import BufferedInputFile
 from aiohttp import web
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from analytics import dashboard
 from bot import strings
 from bot.db.models import Photo, Profile, User, as_utc, utcnow
 from bot.handlers.matches import announce_match, notify, ping_new_message
@@ -556,6 +558,15 @@ async def post_admin_report(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+@_admin_only
+async def get_admin_stats(request: web.Request) -> web.Response:
+    session = request[SESSION]
+    results = await dashboard.run_queries(session)
+    return web.json_response(
+        {"headlines": await dashboard.headlines(session, results), "queries": results}
+    )
+
+
 # --- Photos ---
 
 
@@ -621,6 +632,7 @@ def build_web_app(
     app.router.add_get("/api/admin/queue", get_admin_queue)
     app.router.add_post("/api/admin/review", post_admin_review)
     app.router.add_post("/api/admin/report", post_admin_report)
+    app.router.add_get("/api/admin/stats", get_admin_stats)
     app.router.add_get("/api/photo/{photo_id}", get_photo)
     return app
 

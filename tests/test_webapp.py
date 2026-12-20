@@ -17,6 +17,7 @@ from bot.config import Settings
 from bot.db.models import Block, Event, Report
 from webapp.auth import user_id_from_init_data
 from webapp.photos import link_is_valid, photo_url
+from analytics.report import query_files
 from webapp.server import build_web_app
 from scripts.seed_demo_profiles import DEMO_IDS, seed_demo_profiles
 from tests.test_matching import like_each_other, write_button
@@ -1073,3 +1074,53 @@ async def test_resolving_twice_is_not_found(web, bot, anya, oleg, admin):
     response = await client.post("/api/admin/report", json=body, headers=headers)
 
     assert response.status == 404
+
+
+# --- pilot dashboard ---
+
+
+async def test_stats_are_for_admins_only(web, bot, anya):
+    client = await web()
+
+    response = await client.get("/api/admin/stats", headers=login(bot, anya.user_id))
+
+    assert response.status == 403
+
+
+async def test_stats_run_every_query_with_headlines(web, bot, anya, oleg, admin):
+    await like_each_other(oleg, anya)
+    await anya.press(write_button(anya))
+    await anya.send_text("Привет!")
+    await oleg.press(write_button(oleg))
+    await oleg.send_text("Привет, Аня!")
+    client = await web()
+
+    response = await client.get("/api/admin/stats", headers=login(bot, admin.user_id))
+
+    stats = await response.json()
+    assert [q["name"] for q in stats["queries"]] == [f.stem for f in query_files()]
+    assert stats["headlines"] == {
+        "profiles": 2,
+        # Both signed up today, so nobody can have come back on a later day yet.
+        "came_back_pct": 0.0,
+        "matches": 1,
+        "first_message_pct": 100.0,
+        "reply_pct": 100.0,
+    }
+    conversations = next(q for q in stats["queries"] if q["name"] == "07_conversations")
+    assert conversations["columns"][0] == "conversations"
+    assert conversations["rows"][0][0] == 1
+
+
+async def test_stats_with_no_data(web, bot, admin):
+    client = await web()
+
+    stats = await (await client.get("/api/admin/stats", headers=login(bot, admin.user_id))).json()
+
+    assert stats["headlines"] == {
+        "profiles": 0,
+        "came_back_pct": None,
+        "matches": 0,
+        "first_message_pct": None,
+        "reply_pct": None,
+    }

@@ -37,6 +37,7 @@ Admins also see a fourth tab in the Mini App, Модерация, with a count o
 
 * New profiles, and profiles whose bio, age or photos changed, wait here for Approve or Reject. They stay visible in browsing while they wait. Reject asks for a reason, hides the profile from browsing, and tells the person in the bot. Once they fix their profile it is shown again and comes back to the queue.
 * Open reports, with the reason and the reported profile, can be dismissed or turned into a ban. A ban closes every other open report about that person.
+* Статистика: the pilot dashboard. Five headline numbers (profiles, came back at least once, matches, first-message rate for woman and man pairs, reply rate) and every query in `analytics/queries` as a table, run on the live data when the view opens (`analytics/dashboard.py`). A new query file shows up there by itself.
 
 Set `ADMIN_IDS` in `.env` to numeric Telegram user ids, comma-separated. Not usernames: message `@userinfobot` in Telegram to see your id. The bot refuses to start if the value is not numeric.
 
