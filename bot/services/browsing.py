@@ -4,7 +4,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from bot.db.models import Ban, Block, Profile, Swipe
+from bot.db.models import Ban, Block, Profile, ProfileReview, Swipe
 from bot.services.events import log_event
 
 LIKE = "like"
@@ -34,6 +34,8 @@ async def next_candidate(session: AsyncSession, viewer: Profile) -> Profile | No
     blocked_by_viewer = select(Block.blocked_id).where(Block.blocker_id == viewer.user_id)
     blocked_viewer = select(Block.blocker_id).where(Block.blocked_id == viewer.user_id)
     banned = select(Ban.user_id)
+    # An admin rejected these profiles; they come back once their owner fixes them.
+    rejected = select(ProfileReview.user_id).where(ProfileReview.status == "rejected")
     liked_viewer = (
         exists()
         .where(
@@ -62,6 +64,7 @@ async def next_candidate(session: AsyncSession, viewer: Profile) -> Profile | No
             Profile.user_id.not_in(blocked_by_viewer),
             Profile.user_id.not_in(blocked_viewer),
             Profile.user_id.not_in(banned),
+            Profile.user_id.not_in(rejected),
         )
         # People who already liked the viewer come first, the rest in random order.
         .order_by(liked_viewer.desc(), func.random())

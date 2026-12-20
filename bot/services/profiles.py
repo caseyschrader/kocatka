@@ -9,9 +9,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from bot.db.models import (
-    Block, ChatMessage, ChatRead, Match, MatchReminder, Photo, Profile, Report, Swipe, User,
+    Block,
+    ChatMessage,
+    ChatRead,
+    Match,
+    MatchReminder,
+    Photo,
+    Profile,
+    ProfileReview,
+    Report,
+    ReportResolution,
+    Swipe,
+    User,
 )
-from bot.services import chat
+from bot.services import chat, moderation
 from bot.services.events import anonymise_user, log_event
 
 MIN_AGE = 18
@@ -111,9 +122,16 @@ async def delete_user_data(session: AsyncSession, user_id: int) -> None:
     await session.execute(
         delete(Block).where(or_(Block.blocker_id == user_id, Block.blocked_id == user_id))
     )
+    their_reports = select(Report.id).where(
+        or_(Report.reporter_id == user_id, Report.reported_id == user_id)
+    )
+    await session.execute(
+        delete(ReportResolution).where(ReportResolution.report_id.in_(their_reports))
+    )
     await session.execute(
         delete(Report).where(or_(Report.reporter_id == user_id, Report.reported_id == user_id))
     )
+    await session.execute(delete(ProfileReview).where(ProfileReview.user_id == user_id))
     await session.execute(
         delete(Swipe).where(or_(Swipe.viewer_id == user_id, Swipe.target_id == user_id))
     )
@@ -148,6 +166,7 @@ async def save_profile(session: AsyncSession, new: NewProfile) -> Profile:
     # Insert or update in place. Swipes are kept, so a redone profile still
     # never sees the same people twice and earlier likes still count.
     await session.execute(delete(Photo).where(Photo.user_id == new.user_id))
+    await moderation.needs_review_again(session, new.user_id)
     await session.merge(
         User(
             id=new.user_id,
@@ -240,6 +259,8 @@ async def update_profile(
             changed.append("age_range")
     if changed:
         log_event(session, "profile_updated", user_id, fields=changed, source=source)
+        if set(changed) & {"bio", "age"}:
+            await moderation.needs_review_again(session, user_id)
     await session.commit()
     return await get_profile(session, user_id)
 
@@ -254,6 +275,7 @@ async def add_photo(session: AsyncSession, user_id: int, file_id: str, source: s
     position = max((photo.position for photo in profile.photos), default=-1) + 1
     photo = Photo(user_id=user_id, file_id=file_id, position=position)
     session.add(photo)
+    await moderation.needs_review_again(session, user_id)
     log_event(session, "profile_updated", user_id, fields=["photos"], source=source)
     await session.commit()
     return photo

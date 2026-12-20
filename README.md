@@ -33,6 +33,11 @@ Both ways save the message, so the app can show the conversation. The text sits 
 
 ## Admins
 
+Admins also see a fourth tab in the Mini App, Модерация, with a count of what is waiting:
+
+* New profiles, and profiles whose bio, age or photos changed, wait here for Approve or Reject. They stay visible in browsing while they wait. Reject asks for a reason, hides the profile from browsing, and tells the person in the bot. Once they fix their profile it is shown again and comes back to the queue.
+* Open reports, with the reason and the reported profile, can be dismissed or turned into a ban. A ban closes every other open report about that person.
+
 Set `ADMIN_IDS` in `.env` to numeric Telegram user ids, comma-separated. Not usernames: message `@userinfobot` in Telegram to see your id. The bot refuses to start if the value is not numeric.
 
 ## Matches and the women-first rule

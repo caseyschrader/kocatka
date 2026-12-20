@@ -163,6 +163,37 @@ class Report(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ProfileReview(Base):
+    """An admin's decision on a profile. No row means it waits in the review queue.
+
+    The row is removed whenever the profile changes, so an edited profile is
+    reviewed again. A rejected profile is hidden from browsing.
+    """
+
+    __tablename__ = "profile_reviews"
+
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("profiles.user_id"), primary_key=True, autoincrement=False
+    )
+    status: Mapped[str] = mapped_column(String(16))  # "approved" | "rejected"
+    reason: Mapped[str] = mapped_column(String(16), default="")
+    reviewed_by: Mapped[int] = mapped_column(BigInteger)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ReportResolution(Base):
+    """Marks a report as handled by an admin, so it leaves the queue."""
+
+    __tablename__ = "report_resolutions"
+
+    report_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("reports.id"), primary_key=True, autoincrement=False
+    )
+    action: Mapped[str] = mapped_column(String(16))  # "dismissed" | "banned"
+    resolved_by: Mapped[int] = mapped_column(BigInteger)
+    resolved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Ban(Base):
     """Kept even after /delete_me, so a banned person cannot simply sign up again.
 

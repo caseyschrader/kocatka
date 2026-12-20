@@ -104,7 +104,7 @@ You should see `Run polling for bot @Kocatka_App`. Press Ctrl+C to stop watching
 **Server:** open the cron table with `crontab -e` and add this line (one line):
 
 ```
-0 3 * * * cd /home/kocatka/kocatka && docker compose exec -T bot python scripts/backup_db.py /data/kocatka.db /data/backups >> /home/kocatka/backup.log 2>&1
+0 3 * * * cd $HOME/kocatka && docker compose exec -T bot python scripts/backup_db.py /data/kocatka.db /data/backups >> $HOME/backup.log 2>&1
 ```
 
 Every night at 03:00 server time (usually UTC, so 06:00 in St Petersburg) a copy goes to `~/kocatka/data/backups`, keeping the last 14 days. Test it once by hand:

@@ -166,6 +166,8 @@ async def test_me_for_registered_user(web, bot, chat):
         "has_profile": True,
         "bot_username": "KocatkaTestBot",
         "unread_chats": 0,
+        "is_admin": False,
+        "admin_waiting": 0,
     }
 
 
@@ -179,6 +181,8 @@ async def test_me_for_user_without_profile(web, bot):
         "has_profile": False,
         "bot_username": "KocatkaTestBot",
         "unread_chats": 0,
+        "is_admin": False,
+        "admin_waiting": 0,
     }
 
 
@@ -913,3 +917,159 @@ async def test_reorder_photos(web, bot, oleg):
         "/api/profile/photos/order", json={"ids": [second["id"]]}, headers=headers
     )
     assert await response.json() == {"error": "bad_order"}
+
+
+# --- moderation ---
+
+
+async def test_queue_is_for_admins_only(web, bot, anya):
+    client = await web()
+
+    response = await client.get("/api/admin/queue", headers=login(bot, anya.user_id))
+
+    assert response.status == 403
+
+
+async def test_new_profiles_wait_for_review(web, bot, anya, oleg, admin):
+    client = await web()
+
+    queue = await (await client.get("/api/admin/queue", headers=login(bot, admin.user_id))).json()
+    me = await (await client.get("/api/me", headers=login(bot, admin.user_id))).json()
+
+    assert [p["name"] for p in queue["profiles"]] == ["Аня", "Олег"]
+    assert queue["profiles"][1]["gender"] == "male"
+    assert (me["is_admin"], me["admin_waiting"]) == (True, 2)
+
+
+async def test_approved_profile_leaves_the_queue(web, bot, anya, oleg, admin, sessionmaker):
+    client = await web()
+    headers = login(bot, admin.user_id)
+
+    response = await client.post(
+        "/api/admin/review", json={"user_id": oleg.user_id, "decision": "approved"}, headers=headers
+    )
+
+    assert await response.json() == {"ok": True}
+    queue = await (await client.get("/api/admin/queue", headers=headers)).json()
+    assert [p["name"] for p in queue["profiles"]] == ["Аня"]
+    async with sessionmaker() as session:
+        event = await session.scalar(select(Event).where(Event.event_type == "profile_reviewed"))
+    assert (event.user_id, event.target_id, event.properties) == (
+        admin.user_id, oleg.user_id, {"decision": "approved"},
+    )
+
+
+async def test_rejected_profile_is_hidden_and_told_until_fixed(web, bot, anya, oleg, admin):
+    client = await web()
+
+    await client.post(
+        "/api/admin/review",
+        json={"user_id": oleg.user_id, "decision": "rejected", "reason": "photo"},
+        headers=login(bot, admin.user_id),
+    )
+
+    assert oleg.last_text == strings.PROFILE_REJECTED.format(
+        reason=strings.REJECT_REASON_LABELS["photo"]
+    )
+    hidden = await client.get("/api/next", headers=login(bot, anya.user_id))
+    assert await hidden.json() == {"card": None}
+
+    # Олег adds a photo: the profile is shown again and back in the queue.
+    await _upload(client, bot, oleg)
+    shown = await (await client.get("/api/next", headers=login(bot, anya.user_id))).json()
+    assert shown["card"]["user_id"] == oleg.user_id
+    queue = await (await client.get("/api/admin/queue", headers=login(bot, admin.user_id))).json()
+    assert oleg.user_id in [p["user_id"] for p in queue["profiles"]]
+
+
+async def test_editing_bio_sends_profile_back_for_review(web, bot, anya, admin):
+    client = await web()
+    headers = login(bot, admin.user_id)
+    await client.post(
+        "/api/admin/review", json={"user_id": anya.user_id, "decision": "approved"}, headers=headers
+    )
+
+    await _edit(client, bot, anya, {"bio": "Новый текст"})
+
+    queue = await (await client.get("/api/admin/queue", headers=headers)).json()
+    assert [p["user_id"] for p in queue["profiles"]] == [anya.user_id]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"user_id": 1, "decision": "maybe"},
+        {"user_id": 1, "decision": "rejected"},
+        {"user_id": 1, "decision": "rejected", "reason": "ugly"},
+        {"user_id": "1", "decision": "approved"},
+    ],
+)
+async def test_review_rejects_bad_requests(web, bot, admin, body):
+    client = await web()
+
+    response = await client.post("/api/admin/review", json=body, headers=login(bot, admin.user_id))
+
+    assert response.status == 400
+
+
+async def _report(client, bot, reporter, target, reason="rude"):
+    await client.post(
+        "/api/report", json={"target_id": target.user_id, "reason": reason},
+        headers=login(bot, reporter.user_id),
+    )
+
+
+async def test_reports_show_until_dismissed(web, bot, anya, oleg, admin):
+    client = await web()
+    headers = login(bot, admin.user_id)
+    await _report(client, bot, anya, oleg)
+
+    [report] = (await (await client.get("/api/admin/queue", headers=headers)).json())["reports"]
+    assert (report["reason"], report["reporter"], report["reported"]["name"]) == (
+        "rude", "Аня", "Олег",
+    )
+
+    response = await client.post(
+        "/api/admin/report", json={"report_id": report["report_id"], "action": "dismissed"},
+        headers=headers,
+    )
+    assert await response.json() == {"ok": True}
+    queue = await (await client.get("/api/admin/queue", headers=headers)).json()
+    assert queue["reports"] == []
+
+
+async def test_ban_from_a_report_bans_and_clears_their_reports(
+    web, bot, anya, oleg, admin, new_chat
+):
+    lena = new_chat("Лена")
+    await lena.register(gender="female", pref="men")
+    client = await web()
+    headers = login(bot, admin.user_id)
+    await _report(client, bot, anya, oleg)
+    await _report(client, bot, lena, oleg, "fake")
+    first = (await (await client.get("/api/admin/queue", headers=headers)).json())["reports"][0]
+
+    await client.post(
+        "/api/admin/report", json={"report_id": first["report_id"], "action": "banned"},
+        headers=headers,
+    )
+
+    assert oleg.last_text == strings.BANNED
+    queue = await (await client.get("/api/admin/queue", headers=headers)).json()
+    assert queue["reports"] == []
+    assert oleg.user_id not in [p["user_id"] for p in queue["profiles"]]
+    response = await client.get("/api/me", headers=login(bot, oleg.user_id))
+    assert response.status == 403
+
+
+async def test_resolving_twice_is_not_found(web, bot, anya, oleg, admin):
+    client = await web()
+    headers = login(bot, admin.user_id)
+    await _report(client, bot, anya, oleg)
+    [report] = (await (await client.get("/api/admin/queue", headers=headers)).json())["reports"]
+    body = {"report_id": report["report_id"], "action": "dismissed"}
+
+    await client.post("/api/admin/report", json=body, headers=headers)
+    response = await client.post("/api/admin/report", json=body, headers=headers)
+
+    assert response.status == 404

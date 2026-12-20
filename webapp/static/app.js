@@ -10,7 +10,9 @@ tg.expand();  // open at full height
 let text = {};
 let botUsername = "";  // from /api/me, for the invite link
 let busy = false;  // true while a request is running, so a double tap does nothing
-let unreadChats = 0;  // chats with messages the user has not seen, for the Пары badge
+let unreadChats = 0;
+let isAdmin = false;
+let adminWaiting = 0;  // profiles and reports in the moderation queue  // chats with messages the user has not seen, for the Пары badge
 let tab = "browse";  // "browse", "matches", or "chat" while a conversation is open
 
 const screen = document.getElementById("screen");
@@ -286,9 +288,12 @@ async function blockPerson(person) {
 // --- tabs ---
 
 function renderTabs() {
-  const buttons = [["browse", text.tab_browse], ["matches", text.tab_matches], ["profile", text.tab_profile]].map(([name, label]) => {
+  const names = [["browse", text.tab_browse], ["matches", text.tab_matches], ["profile", text.tab_profile]];
+  if (isAdmin) names.push(["admin", text.tab_admin]);
+  const buttons = names.map(([name, label]) => {
     const button = el("button", "tab" + (name === tab ? " active" : ""), label);
     if (name === "matches" && unreadChats > 0) button.append(el("span", "badge", String(unreadChats)));
+    if (name === "admin" && adminWaiting > 0) button.append(el("span", "badge", String(adminWaiting)));
     button.addEventListener("click", () => switchTab(name));
     return button;
   });
@@ -312,11 +317,16 @@ const UNREAD_POLL_MS = 15000;
 async function refreshUnread() {
   if (document.hidden || tab === "chat") return;
   const { status, data } = await api("/api/me");
-  if (status === 200) setUnread(data.unread_chats);
+  if (status !== 200) return;
+  if (data.admin_waiting !== adminWaiting) {
+    adminWaiting = data.admin_waiting;
+    if (!tabs.hidden) renderTabs();
+  }
+  setUnread(data.unread_chats);
 }
 
 async function switchTab(name) {
-  if (busy || profileBusy || name === tab) return;
+  if (busy || profileBusy || adminBusy || name === tab) return;
   haptic("light");
   tab = name;
   screen.classList.remove("top");
@@ -328,6 +338,7 @@ async function switchTab(name) {
 function reloadTab() {
   if (tab === "chat") return leaveChat();
   if (tab === "profile") return loadProfile();
+  if (tab === "admin") return loadAdmin();
   return tab === "browse" ? loadNext() : loadMatches();
 }
 
@@ -799,6 +810,122 @@ async function uploadPhoto(file) {
   }
 }
 
+// --- moderation (admins only) ---
+
+let adminBusy = false;  // true while a decision is being sent
+
+function reviewCard(profile, buttons) {
+  const node = el("div", "review");
+  const photos = el("div", "review-photos");
+  for (const url of profile.photos) {
+    const img = el("img");
+    img.alt = "";
+    img.src = url;
+    photos.append(img);
+  }
+  if (!profile.photos.length) photos.append(el("div", "review-nophoto", text.no_photo));
+  const facts = [
+    text.gender_labels[profile.gender],
+    text.preference_labels[profile.preference],
+    `${profile.age_min}–${profile.age_max}`,
+  ].join(" · ");
+  const actions = el("div", "review-actions");
+  for (const button of buttons) {
+    const node = el("button", "review-button " + (button.style || ""), button.label);
+    node.addEventListener("click", button.onClick);
+    actions.append(node);
+  }
+  node.append(
+    photos,
+    el("h3", null, `${profile.name}, ${profile.age}`),
+    el("div", "review-facts", facts),
+    el("p", "bio", profile.bio),
+    actions,
+  );
+  return node;
+}
+
+async function adminAction(path, body) {
+  if (adminBusy) return;
+  adminBusy = true;
+  try {
+    haptic("light");
+    const { status } = await api(path, body);
+    if (status !== 200 && status !== 404) return showError(status);
+    await loadAdmin();
+  } finally {
+    adminBusy = false;
+  }
+}
+
+async function rejectProfile(profile) {
+  const reasons = Object.entries(text.reject_reasons).map(([value, label]) => ({ label, value }));
+  const reason = await dialog({
+    title: text.reject_title,
+    buttons: [...reasons, { label: text.cancel, value: null, style: "cancel" }],
+  });
+  if (reason) await adminAction("/api/admin/review", { user_id: profile.user_id, decision: "rejected", reason });
+}
+
+async function banFromReport(report) {
+  const sure = await dialog({
+    message: text.ban_confirm.replace("{name}", report.reported.name),
+    buttons: [
+      { label: text.ban, value: true, style: "danger" },
+      { label: text.cancel, value: null, style: "cancel" },
+    ],
+  });
+  if (sure) await adminAction("/api/admin/report", { report_id: report.report_id, action: "banned" });
+}
+
+async function loadAdmin() {
+  const { status, data } = await api("/api/admin/queue");
+  if (tab !== "admin") return;
+  if (status !== 200) return showError(status);
+  adminWaiting = data.profiles.length + data.reports.length;
+  renderTabs();
+  screen.classList.add("top");
+  if (adminWaiting === 0) {
+    screen.classList.remove("top");
+    return showEmptyState({ icon: "✅", title: text.admin_empty_title, message: text.admin_empty, buttons: [] });
+  }
+  const nodes = [];
+  if (data.reports.length) {
+    nodes.push(el("h2", "admin-title", text.admin_reports));
+    for (const report of data.reports) {
+      const line = el("p", "report-line", text.report_line
+        .replace("{reporter}", report.reporter || "?")
+        .replace("{reason}", text.report_reasons[report.reason]));
+      const buttons = [{ label: text.dismiss, onClick: () => adminAction("/api/admin/report", { report_id: report.report_id, action: "dismissed" }) }];
+      if (report.reported) {
+        buttons.push({ label: text.ban, style: "danger", onClick: () => banFromReport(report) });
+        const card = reviewCard(report.reported, buttons);
+        card.prepend(line);
+        nodes.push(card);
+      } else {
+        // The reported person deleted their profile: only dismissing is left.
+        const card = el("div", "review");
+        const actions = el("div", "review-actions");
+        const dismiss = el("button", "review-button", text.dismiss);
+        dismiss.addEventListener("click", buttons[0].onClick);
+        actions.append(dismiss);
+        card.append(line, actions);
+        nodes.push(card);
+      }
+    }
+  }
+  if (data.profiles.length) {
+    nodes.push(el("h2", "admin-title", text.admin_profiles));
+    for (const profile of data.profiles) {
+      nodes.push(reviewCard(profile, [
+        { label: text.approve, style: "primary", onClick: () => adminAction("/api/admin/review", { user_id: profile.user_id, decision: "approved" }) },
+        { label: text.reject, onClick: () => rejectProfile(profile) },
+      ]));
+    }
+  }
+  screen.replaceChildren(...nodes);
+}
+
 async function main() {
   text = await (await fetch("/api/strings")).json();
   const me = await api("/api/me");
@@ -806,6 +933,8 @@ async function main() {
   botUsername = me.data.bot_username;
   if (!me.data.has_profile) return showNoProfile();
   unreadChats = me.data.unread_chats;
+  isAdmin = me.data.is_admin;
+  adminWaiting = me.data.admin_waiting;
   setInterval(refreshUnread, UNREAD_POLL_MS);
   // A new-message ping in the bot opens the app with ?chat=<match id>.
   const chatId = new URLSearchParams(location.search).get("chat");

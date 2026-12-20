@@ -34,6 +34,9 @@ EVENT_TYPES = frozenset({
     "user_banned",
     "user_unbanned",
     "account_deleted",
+    # Moderation
+    "profile_reviewed",
+    "report_resolved",
 })
 
 
