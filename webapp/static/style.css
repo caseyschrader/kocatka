@@ -598,3 +598,31 @@ button { font: inherit; cursor: pointer; }
 .stats-table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stats-table th, .stats-table td { padding: 6px 10px 6px 0; text-align: left; border-bottom: 1px solid var(--bg-2); }
 .stats-table th { color: var(--hint); font-weight: 600; }
+
+/* --- Premium fake-door offers --- */
+
+.match-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.match-buttons .match-write { margin-top: 0; }
+
+.premium-chip {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--like);
+  border-radius: 10px;
+  background: none;
+  color: var(--like);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.premium-banner {
+  width: 100%;
+  padding: 14px;
+  border: none;
+  border-radius: 14px;
+  background: var(--like);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}

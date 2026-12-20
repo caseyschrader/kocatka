@@ -111,6 +111,7 @@ It has two tabs:
 
 * Анкеты: one profile card at a time with Like, Pass, Report and Block.
 * Пары: pending and active matches, with whose turn it is and the hours left. Tapping one opens the chat screen, which checks for new messages every 3 seconds while it is open. Chats with unseen messages show a count, and so does the Пары tab (refreshed every 15 seconds). Opening a chat, or replying in the bot, marks it as read (`chat_reads` table). The ⋯ button has Report and Block.
+* Premium test (fake door): the Пары tab offers "💛 Вас уже лайкнули: N" when people liked you and wait for your answer, and "⏳ +24 часа" on a match where it is your turn to write. Neither exists yet. A tap shows "Скоро в Косатке Premium" and logs a `premium_interest` event with the feature, so the dashboard (query 09) shows which offer people want. Nothing is sold and no price is shown.
 * Профиль: a preview of your card and a form for the bio, age, who you want to meet and the age range. Photos can be added (up to 3), removed (not the last one) or made the main one. An added photo is first shrunk on the phone, then sent to Telegram through the bot chat ("📷 Это фото добавлено в вашу анкету."), and only its file id is stored, like photos from onboarding. Name, gender and city stay as in onboarding; redoing the profile in the bot changes them.
 
 To look at the page on the laptop in an ordinary browser, add your own Telegram user id to `.env`:
