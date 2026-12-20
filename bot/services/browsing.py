@@ -114,3 +114,26 @@ async def record_swipe(
     log_event(session, action, viewer_id, target_id, **props)
     await session.commit()
     return True
+
+
+async def liked_me_count(session: AsyncSession, user_id: int) -> int:
+    """How many people liked this user and are still waiting for their answer.
+
+    Leaves out anyone the user already swiped on, blocks either way, and bans.
+    Used by the "who liked me" Premium test in the Mini App.
+    """
+    answered = select(Swipe.target_id).where(Swipe.viewer_id == user_id)
+    blocked = select(Block.blocked_id).where(Block.blocker_id == user_id)
+    blocked_me = select(Block.blocker_id).where(Block.blocked_id == user_id)
+    return await session.scalar(
+        select(func.count())
+        .select_from(Swipe)
+        .where(
+            Swipe.target_id == user_id,
+            Swipe.action == LIKE,
+            Swipe.viewer_id.not_in(answered),
+            Swipe.viewer_id.not_in(blocked),
+            Swipe.viewer_id.not_in(blocked_me),
+            Swipe.viewer_id.not_in(select(Ban.user_id)),
+        )
+    )

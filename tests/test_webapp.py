@@ -1124,3 +1124,49 @@ async def test_stats_with_no_data(web, bot, admin):
         "first_message_pct": None,
         "reply_pct": None,
     }
+
+
+# --- Premium fake-door test ---
+
+
+async def test_premium_tap_is_logged(web, bot, anya, sessionmaker):
+    client = await web()
+
+    response = await client.post(
+        "/api/premium_interest", json={"feature": "extend_match"}, headers=login(bot, anya.user_id)
+    )
+
+    assert await response.json() == {"ok": True}
+    async with sessionmaker() as session:
+        event = await session.scalar(select(Event).where(Event.event_type == "premium_interest"))
+    assert (event.user_id, event.properties) == (
+        anya.user_id, {"feature": "extend_match", "source": "app"},
+    )
+
+
+@pytest.mark.parametrize("body", [{}, {"feature": "free_money"}, []])
+async def test_premium_tap_rejects_unknown_features(web, bot, anya, body):
+    client = await web()
+
+    response = await client.post("/api/premium_interest", json=body, headers=login(bot, anya.user_id))
+
+    assert response.status == 400
+
+
+async def test_liked_me_counts_unanswered_likes(web, bot, anya, oleg, new_chat):
+    ivan = new_chat("Иван")
+    await ivan.register(gender="male", pref="women")
+    await oleg.send_text("/browse")
+    await oleg.press(f"swipe:like:{anya.user_id}")
+    await ivan.send_text("/browse")
+    await ivan.press(f"swipe:like:{anya.user_id}")
+    client = await web()
+
+    before = await (await client.get("/api/matches", headers=login(bot, anya.user_id))).json()
+    await client.post(
+        "/api/swipe", json={"target_id": ivan.user_id, "action": "pass"},
+        headers=login(bot, anya.user_id),
+    )
+    after = await (await client.get("/api/matches", headers=login(bot, anya.user_id))).json()
+
+    assert (before["liked_me"], after["liked_me"]) == (2, 1)

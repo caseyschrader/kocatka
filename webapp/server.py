@@ -21,6 +21,7 @@ Routes:
     POST /api/admin/review             {"user_id", "decision": "approved" | "rejected", "reason"}
     POST /api/admin/report             {"report_id", "action": "dismissed" | "banned"}
     GET  /api/admin/stats              admins only: the pilot dashboard (analytics/queries)
+    POST /api/premium_interest         {"feature"}: a tap on a Premium offer (fake-door test)
     GET  /api/photo/{id}  a profile photo, through a signed link from a card (no login needed)
 """
 
@@ -265,7 +266,33 @@ async def get_matches(request: web.Request) -> web.Response:
         if entry is not None:
             entry["unread"] = unread.get(match.id, 0)
             entries.append(entry)
-    return web.json_response({"matches": entries})
+    return web.json_response(
+        {
+            "matches": entries,
+            # For the "who liked me" Premium offer above the list.
+            "liked_me": await browsing.liked_me_count(session, user_id),
+        }
+    )
+
+
+# --- Premium fake-door test ---
+
+# Offers shown in the app. Nothing is sold: a tap is logged and the page says "soon".
+PREMIUM_FEATURES = ("extend_match", "who_liked_me")
+
+
+async def post_premium_interest(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    feature = body.get("feature") if isinstance(body, dict) else None
+    if feature not in PREMIUM_FEATURES:
+        return _error(400, "bad_request")
+    session = request[SESSION]
+    events.log_event(session, "premium_interest", request[USER_ID], feature=feature, source="app")
+    await session.commit()
+    return web.json_response({"ok": True})
 
 
 # --- Chat ---
@@ -633,6 +660,7 @@ def build_web_app(
     app.router.add_post("/api/admin/review", post_admin_review)
     app.router.add_post("/api/admin/report", post_admin_report)
     app.router.add_get("/api/admin/stats", get_admin_stats)
+    app.router.add_post("/api/premium_interest", post_premium_interest)
     app.router.add_get("/api/photo/{photo_id}", get_photo)
     return app
 

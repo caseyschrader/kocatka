@@ -163,3 +163,17 @@ async def test_every_query_runs_on_empty_and_real_data(new_chat, sessionmaker, d
     await chatting_pair(new_chat)
     for sql_file in query_files():
         assert format_table(*run_query(db_path, sql_file))
+
+
+async def test_premium_interest_counts_taps_and_people(sessionmaker, db_path):
+    await seed(sessionmaker, [
+        ("premium_interest", 1, None, day(0), {"feature": "who_liked_me", "source": "app"}),
+        ("premium_interest", 1, None, day(1), {"feature": "who_liked_me", "source": "app"}),
+        ("premium_interest", 2, None, day(1), {"feature": "who_liked_me", "source": "app"}),
+        ("premium_interest", 2, None, day(1), {"feature": "extend_match", "source": "app"}),
+    ])
+
+    assert as_dicts(db_path, "09_premium_interest") == [
+        {"feature": "who_liked_me", "taps": 3, "people": 2},
+        {"feature": "extend_match", "taps": 1, "people": 1},
+    ]

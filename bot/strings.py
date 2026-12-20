@@ -342,6 +342,14 @@ WEBAPP = {
     "report_line": "{reporter} пожаловался(ась): {reason}",
     "gender_labels": {"female": "женщина", "male": "мужчина"},
     "preference_labels": {"women": "ищет женщин", "men": "ищет мужчин", "everyone": "ищет всех"},
+    # Premium fake-door test: offers that log a tap and say "soon". Nothing is sold.
+    "premium_extend": "⏳ +24 часа",
+    "premium_who_liked": "💛 Вас уже лайкнули: {count}. Посмотреть, кто",
+    "premium_soon_title": "Скоро в Косатке Premium",
+    "premium_soon": (
+        "Мы только готовим эту функцию. Спасибо, что заглянули: "
+        "так мы понимаем, что сделать первым."
+    ),
     # Статистика view of the Модерация tab.
     "admin_view_queue": "Очередь",
     "admin_view_stats": "Статистика",

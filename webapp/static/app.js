@@ -375,8 +375,17 @@ function matchRow(match) {
 
   if (match.status !== "waiting") {
     const label = match.status === "active" ? text.open_chat : text.write;
-    const write = el("button", "match-write", label);
-    about.append(write);
+    const buttons = el("div", "match-buttons");
+    buttons.append(el("button", "match-write", label));
+    if (match.status === "your_turn") {
+      const extend = el("button", "premium-chip", text.premium_extend);
+      extend.addEventListener("click", (event) => {
+        event.stopPropagation();
+        premiumTap("extend_match");
+      });
+      buttons.append(extend);
+    }
+    about.append(buttons);
   }
   // The whole row opens the chat, the ⋯ button only its menu.
   row.addEventListener("click", () => showChat(match.match_id));
@@ -400,10 +409,20 @@ async function loadMatches() {
       icon: "💞",
       title: text.no_matches_title,
       message: text.no_matches,
-      buttons: [{ label: text.to_browse, style: "primary", onClick: () => switchTab("browse") }],
+      buttons: [
+        { label: text.to_browse, style: "primary", onClick: () => switchTab("browse") },
+        ...(data.liked_me > 0
+          ? [{ label: text.premium_who_liked.replace("{count}", data.liked_me), onClick: () => premiumTap("who_liked_me") }]
+          : []),
+      ],
     });
   }
   const list = el("div", "matches");
+  if (data.liked_me > 0) {
+    const banner = el("button", "premium-banner", text.premium_who_liked.replace("{count}", data.liked_me));
+    banner.addEventListener("click", () => premiumTap("who_liked_me"));
+    list.append(banner);
+  }
   data.matches.forEach((match) => list.append(matchRow(match)));
   screen.replaceChildren(list);
   window.scrollTo(0, 0);
@@ -984,6 +1003,19 @@ async function loadAdmin() {
     }
   }
   screen.replaceChildren(...nodes);
+}
+
+// --- Premium fake-door test ---
+
+// Nothing is sold yet: the tap is counted, so we learn which offer people want.
+async function premiumTap(feature) {
+  haptic("light");
+  api("/api/premium_interest", { feature });  // no need to wait for it
+  await dialog({
+    title: text.premium_soon_title,
+    message: text.premium_soon,
+    buttons: [{ label: text.ok, value: true, style: "primary" }],
+  });
 }
 
 async function main() {

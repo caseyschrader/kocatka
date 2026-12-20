@@ -34,6 +34,8 @@ EVENT_TYPES = frozenset({
     "user_banned",
     "user_unbanned",
     "account_deleted",
+    # Fake-door test: someone tapped a Premium feature that does not exist yet.
+    "premium_interest",
     # Moderation
     "profile_reviewed",
     "report_resolved",
