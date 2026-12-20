@@ -813,6 +813,64 @@ async function uploadPhoto(file) {
 // --- moderation (admins only) ---
 
 let adminBusy = false;  // true while a decision is being sent
+let adminView = "queue";  // "queue" or "stats"
+
+function adminSwitch() {
+  const row = el("div", "segmented admin-switch");
+  for (const [view, label] of [["queue", text.admin_view_queue], ["stats", text.admin_view_stats]]) {
+    const button = el("button", "segment" + (view === adminView ? " active" : ""), label);
+    button.addEventListener("click", () => {
+      if (view === adminView || adminBusy) return;
+      adminView = view;
+      showSpinner();
+      loadAdmin();
+    });
+    row.append(button);
+  }
+  return row;
+}
+
+// Percentages come as numbers like 66.7; null means there is nothing to count yet.
+function statValue(key, value) {
+  if (value === null || value === undefined) return "–";
+  return key.endsWith("_pct") ? `${value}%` : String(value);
+}
+
+function statsTable(query) {
+  const box = el("section", "stats-query");
+  box.append(el("h4", null, query.title));
+  if (query.rows.length === 0) {
+    box.append(el("p", "stats-empty", text.stats_no_data));
+    return box;
+  }
+  const scroll = el("div", "stats-scroll");
+  const table = el("table", "stats-table");
+  const head = el("tr");
+  query.columns.forEach((column) => head.append(el("th", null, column)));
+  table.append(head);
+  for (const row of query.rows) {
+    const tr = el("tr");
+    row.forEach((cell) => tr.append(el("td", null, cell === null ? "" : String(cell))));
+    table.append(tr);
+  }
+  scroll.append(table);
+  box.append(scroll);
+  return box;
+}
+
+async function loadStats() {
+  const { status, data } = await api("/api/admin/stats");
+  if (tab !== "admin" || adminView !== "stats") return;
+  if (status !== 200) return showError(status);
+  const tiles = el("div", "stat-tiles");
+  for (const [key, label] of Object.entries(text.stats_headlines)) {
+    const tile = el("div", "stat-tile");
+    tile.append(el("div", "stat-label", label), el("div", "stat-value", statValue(key, data.headlines[key])));
+    tiles.append(tile);
+  }
+  screen.classList.add("top");
+  screen.replaceChildren(adminSwitch(), tiles, ...data.queries.map(statsTable), el("p", "edit-note", text.stats_note));
+}
 
 function reviewCard(profile, buttons) {
   const node = el("div", "review");
@@ -879,17 +937,19 @@ async function banFromReport(report) {
 }
 
 async function loadAdmin() {
+  if (adminView === "stats") return loadStats();
   const { status, data } = await api("/api/admin/queue");
-  if (tab !== "admin") return;
+  if (tab !== "admin" || adminView !== "queue") return;
   if (status !== 200) return showError(status);
   adminWaiting = data.profiles.length + data.reports.length;
   renderTabs();
   screen.classList.add("top");
+  const nodes = [adminSwitch()];
   if (adminWaiting === 0) {
-    screen.classList.remove("top");
-    return showEmptyState({ icon: "✅", title: text.admin_empty_title, message: text.admin_empty, buttons: [] });
+    const empty = el("div", "empty admin-empty");
+    empty.append(el("div", "empty-icon", "✅"), el("h1", null, text.admin_empty_title), el("p", null, text.admin_empty));
+    nodes.push(empty);
   }
-  const nodes = [];
   if (data.reports.length) {
     nodes.push(el("h2", "admin-title", text.admin_reports));
     for (const report of data.reports) {

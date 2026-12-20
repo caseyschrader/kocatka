@@ -342,6 +342,18 @@ WEBAPP = {
     "report_line": "{reporter} пожаловался(ась): {reason}",
     "gender_labels": {"female": "женщина", "male": "мужчина"},
     "preference_labels": {"women": "ищет женщин", "men": "ищет мужчин", "everyone": "ищет всех"},
+    # Статистика view of the Модерация tab.
+    "admin_view_queue": "Очередь",
+    "admin_view_stats": "Статистика",
+    "stats_headlines": {
+        "profiles": "Анкет",
+        "came_back_pct": "Вернулись хотя бы раз",
+        "matches": "Пар всего",
+        "first_message_pct": "Она написала первой",
+        "reply_pct": "Получили ответ",
+    },
+    "stats_no_data": "Пока нет данных",
+    "stats_note": "Те же запросы, что и python -m analytics.report. Названия столбцов как в SQL.",
     "profile_errors": {
         "bad_bio": BIO_INVALID,
         "bad_age": "Укажите возраст от 18 до 99.",
